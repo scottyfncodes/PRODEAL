@@ -14,6 +14,7 @@ import { STATUSES } from "@/lib/gear-status";
 import { BY_NAME, collectLogos, dropLogo } from "@/lib/logos";
 import { parseMoney, parsePercent } from "@/lib/money";
 import { addNote, RequestError, sendQuote, setStatus } from "@/lib/requests";
+import { readKeywords } from "@/lib/search";
 import { brandKey, plural, safeUrl, slugify } from "@/lib/text";
 
 /** A message for the form, thrown from anywhere inside an action. */
@@ -129,7 +130,7 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
     const picked = texts(form, "category", 30);
     const data = {
       name, matchKey, ...deal, programId, websiteUrl: link(form, "websiteUrl", "Website"), logoUrl,
-      blurb: text(form, "blurb", 300) || null, categories: CATEGORIES.map((c) => c.slug).filter((s) => picked.includes(s)), exclusions: text(form, "exclusions", 600), restrictions: text(form, "restrictions", 600),
+      blurb: text(form, "blurb", 300) || null, categories: CATEGORIES.map((c) => c.slug).filter((s) => picked.includes(s)), keywords: readKeywords(text(form, "keywords", 1500)), exclusions: text(form, "exclusions", 600), restrictions: text(form, "restrictions", 600),
       notes: text(form, "notes", 1000), hidden: checked(form, "hidden"), confirmedAt: !confirmed ? null : same ? old.confirmedAt : new Date(),
     };
     if (id) {

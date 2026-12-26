@@ -23,6 +23,7 @@ export async function BrandForm({ brand: b }: { brand?: Brand }) {
         <label className="field"><span>What the discount leaves out</span><textarea name="exclusions" rows={2} maxLength={600} placeholder="Sale items, new releases" defaultValue={b?.exclusions} /></label>
         <label className="field"><span>Limits on buying</span><textarea name="restrictions" rows={2} maxLength={600} placeholder="Two of each item a year" defaultValue={b?.restrictions} /></label>
         <fieldset><legend className="legend">What they make</legend><div className="swatches">{CATEGORIES.map((c) => <label className="pill" key={c.slug}><input type="checkbox" name="category" value={c.slug} defaultChecked={b?.categories.includes(c.slug)} /><span>{c.name}</span></label>)}</div></fieldset>
+        <label className="field"><span>What to find them by</span><textarea name="keywords" rows={3} maxLength={1500} autoCapitalize="none" placeholder="Backpacks, duffels, tents" defaultValue={b?.keywords.join(", ")} /><small className="hint">Best known first, with commas between. &ldquo;Backpacks&rdquo; also finds rucksacks and hiking packs.</small></label>
         <label className="field"><span>A line about them</span><textarea name="blurb" rows={2} maxLength={300} defaultValue={b?.blurb ?? ""} /></label>
         <label className="field"><span>Notes, only you see these</span><textarea name="notes" rows={2} maxLength={1000} defaultValue={b?.notes} /></label>
         <div className="vouch">

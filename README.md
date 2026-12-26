@@ -38,6 +38,8 @@ npm run build && npm run e2e                  # both people, a whole request, in
 
 **A discount is shown only if the owner typed it.** Without one the brand reads "Price on request". A number heard elsewhere goes in the brand's private notes, never in its discount.
 
+**Search finds brands, never products** (`src/lib/search.ts`). A brand is found by its name, its categories and the words on its form under "What to find them by", best known first. `src/lib/kinds.ts` knows the other ways to say each thing (backpack, rucksack, hiking pack) and which things belong together, and names no brands. It only ever returns brands in the directory.
+
 **The owner is the check on every order.** Nothing is quoted or bought until they decide to. Who an order may be for, and what each membership allows, is theirs to judge; the app keeps no rules about it and asks nothing.
 
 **A quote needs the stock checked, every time** (`src/lib/requests.ts`): in that size and color. The server refuses a quote without it. A new price has to be agreed to again. Once paid, the price is fixed.

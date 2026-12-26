@@ -20,10 +20,10 @@ const adminLink = execFileSync("npx", ["tsx", "scripts/admin-invite.mts", "owner
 
 // Made-up brands from two made-up programs, as they are before the owner has checked any.
 const [club, staff] = await Promise.all(["Pine Pro Club", "Staff Shop"].map((name) => db.program.create({ data: { name, notes: "Five of any one item a year." } })));
-const NAMES = [["North Ridge", ["apparel", "hiking"], 4000], ["Alder & Oak", ["camping"], 5000], ["Halyard", ["water"], 3000], ["Cairn", ["footwear", "hiking"], 4000], ["Tamarack Outfitting Supply", ["camping", "hiking"], null], ["Sola", ["apparel"], 2500], ["Fjordheim", ["snow", "apparel"], 4500], ["Bivvy", ["camping"], null], ["Kestrel Optics", ["hunting"], 3500], ["Longspoke", ["cycling"], 3000], ["Basecamp Provisions", ["camping", "travel"], 4000], ["Zephyr", ["travel"], 2000]];
-for (const [i, [name, categories, minBps]] of NAMES.entries()) {
+const NAMES = [["North Ridge", ["apparel", "hiking"], 4000], ["Alder & Oak", ["camping", "hiking"], 5000, ["tents", "sleeping bags", "backpacks"]], ["Halyard", ["water"], 3000], ["Cairn", ["footwear", "hiking"], 4000, ["hiking boots", "trail running shoes"]], ["Tamarack Outfitting Supply", ["camping", "hiking"], null], ["Sola", ["apparel"], 2500], ["Fjordheim", ["snow", "apparel"], 4500], ["Bivvy", ["camping"], null], ["Kestrel Optics", ["hunting"], 3500], ["Longspoke", ["cycling"], 3000], ["Basecamp Provisions", ["camping", "travel"], 4000], ["Zephyr", ["travel"], 2000]];
+for (const [i, [name, categories, minBps, keywords]] of NAMES.entries()) {
   const slug = name.toLowerCase().replace(/[^a-z]+/g, "-");
-  await db.brand.create({ data: { name, slug, matchKey: slug.replaceAll("-", ""), categories, minBps, programId: (i % 4 ? club : staff).id, websiteUrl: i === 4 ? null : `https://${slug}.example/` } });
+  await db.brand.create({ data: { name, slug, matchKey: slug.replaceAll("-", ""), categories, keywords, minBps, programId: (i % 4 ? club : staff).id, websiteUrl: i === 4 ? null : `https://${slug}.example/` } });
 }
 
 // A logo the daily job found earlier.
@@ -119,10 +119,12 @@ try {
   ok("nobody is asked for a logo", (await o.locator("input[type=file], a[href*=logos]").count()) === 0);
   await o.getByLabel("What the discount leaves out").fill("Sale items and new releases.");
   await o.getByLabel("Limits on buying").fill("Two of each item a year.");
+  await o.getByLabel("What to find them by").fill("Rain jackets, backpacks,  Backpack,\nhiking pants");
   await o.getByLabel("A line about them").fill("Shells and layers for wet, windy ridgelines.");
   await owner.shot("brand", true); await owner.fits("the brand form");
   await button(o, "Save").click();
   await owner.sees("Saved, and live in the directory.");
+  ok("what to find it by is kept, tidied", (await db.brand.findUnique({ where: { slug: "north-ridge" } })).keywords.join() === "Rain jackets,backpacks,hiking pants");
   ok("saving a brand leaves its logo alone", (await db.brand.findUnique({ where: { slug: "north-ridge" } })).logoUrl === `/media/${picture.id}`);
   await owner.go("/admin/settings");
   await o.getByLabel("Your phone number").fill("(555) 010-2030");
@@ -156,13 +158,34 @@ try {
   await w.getByLabel("Search brands").fill("fjord");
   await walt.sees("1 of 9 brands", "search finds one as he types");
   await w.getByLabel("Search brands").fill("");
+  const listed = async () => (await w.locator(".card-link").allInnerTexts()).join();
+  for (const q of ["rucksacks", "Hiking packs", "a backpack for hiking"]) {
+    await w.getByLabel("Search brands").fill(q);
+    await walt.sees("2 of 9 brands", `"${q}" finds who makes them`);
+    ok("best match first", (await listed()) === "Alder & Oak,North Ridge" || (await listed()) === "North Ridge,Alder & Oak", await listed());
+  }
+  await walt.shot("search"); await walt.fits("a search");
+  await w.route("**/*.js*", async (r) => { await new Promise((done) => setTimeout(done, 600)); await r.continue(); });
+  await w.goto(BASE, { waitUntil: "commit" }); await w.getByLabel("Search brands").fill("rucksacks");
+  await walt.sees("2 of 9 brands", "words typed before the page is ready still count"); await w.unroute("**/*.js*");
+  await w.getByLabel("Search brands").fill("espresso");
+  await walt.sees("No brand here matches that.", "a search never makes a brand up"); await walt.shot("search-nothing");
+  await button(w, "Show every brand").click();
   await button(w, "Hiking").click();
-  await walt.sees("3 of 9 brands", "a category narrows it");
+  await walt.sees("4 of 9 brands", "a category narrows it");
+  await button(w, "Backpacks").click();
+  await walt.sees("2 of 9 brands", "and what they make narrows it again, without typing");
+  await walt.shot("kinds"); await walt.fits("the filters");
+  await w.getByRole("link", { name: "Alder & Oak" }).click(); await w.waitForURL(/brands\/alder/); await w.goBack();
+  await walt.sees("2 of 9 brands", "going back keeps both");
+  ok("with what he picked in sight", await button(w, "Hiking").evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; }));
+  await button(w, "Backpacks").click();
+  await walt.sees("4 of 9 brands", "and it comes off with another tap");
   await w.getByRole("button", { name: "Keep Cairn in favorites" }).click();
   await w.getByRole("link", { name: "North Ridge" }).click();
   await w.waitForURL(/brands\/north-ridge/);
   await w.goBack();
-  await walt.sees("3 of 9 brands", "going back lands where he was");
+  await walt.sees("4 of 9 brands", "going back lands where he was");
   await button(w, "Hiking").click();
   await button(w, "Favorites").click();
   await walt.sees("1 of 9 brands", "favorites are kept");

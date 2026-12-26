@@ -195,8 +195,15 @@ main:has(.finder:last-child) + .foot { border-top: 0; margin-top: 0; }
 @keyframes rise { from { transform: translateY(24px); opacity: 0; } }
 
 .directory { padding-top: 26px; scroll-margin-top: var(--bar); }
-.filters { display: flex; gap: 8px; margin: 12px calc(var(--gutter) * -1) 0; padding: 4px var(--gutter); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-padding-inline: var(--gutter); }
+/* Two rows to swipe, so a good few categories are in sight at once. */
+.filters { margin: 12px calc(var(--gutter) * -1) 0; padding: 4px var(--gutter); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-padding-inline: var(--gutter); }
 .filters::-webkit-scrollbar { display: none; }
+.two { display: flex; flex-wrap: wrap; gap: 8px; width: 1300px; }
+/* What's inside the category that's picked: quieter, and one row. */
+.kinds { margin-top: 2px; padding-block: 0; }
+.kinds > div { display: flex; gap: 22px; width: max-content; padding-right: var(--gutter); }
+.kinds button { min-height: 44px; font-size: 15px; color: var(--muted); white-space: nowrap; }
+.kinds button[aria-pressed="true"] { color: var(--pine); text-decoration: underline 2px; text-underline-offset: 7px; }
 .chip { flex: none; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0 15px; border: 1px solid #a9a391; border-radius: 22px; font-size: 15px; white-space: nowrap; }
 .chip svg { fill: transparent; }
 .chip[aria-pressed="true"] { background: var(--pine); border-color: var(--pine); color: var(--paper); }
@@ -331,7 +338,9 @@ main:has(.finder:last-child) + .foot { border-top: 0; margin-top: 0; }
   .grid { grid-template-columns: repeat(4, 1fr); gap: 44px 24px; }
   .directory { padding-top: 56px; }
   .directory .searchbar { max-width: 440px; }
-  .filters { flex-wrap: wrap; overflow: visible; margin-inline: 0; padding-inline: 0; }
+  .filters { overflow: visible; margin-inline: 0; padding-inline: 0; }
+  .two { width: auto; }
+  .kinds > div { flex-wrap: wrap; width: auto; padding: 0; gap: 0 26px; }
   .brand-page { grid-template-columns: 7fr 6fr; gap: 72px; align-items: center; }
   .mast .plate { aspect-ratio: 4 / 3; }
 

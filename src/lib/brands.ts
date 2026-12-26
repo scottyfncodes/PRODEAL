@@ -15,7 +15,7 @@ export const listed = {
 
 /** Only what a requester may see. The program and private notes stay behind. */
 const shown = {
-  id: true, slug: true, name: true, blurb: true, websiteUrl: true, logoUrl: true, categories: true, minBps: true, maxBps: true, confirmedAt: true, exclusions: true, restrictions: true,
+  id: true, slug: true, name: true, blurb: true, websiteUrl: true, logoUrl: true, categories: true, keywords: true, minBps: true, maxBps: true, confirmedAt: true, exclusions: true, restrictions: true,
 } satisfies Prisma.BrandSelect;
 
 export type ListedBrand = Prisma.BrandGetPayload<{ select: typeof shown }>;
