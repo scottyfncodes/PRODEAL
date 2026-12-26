@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
+import { isPersonal } from "./connections";
 import { db } from "./db";
 import { quote, type PriceState, type Quote } from "./pricing";
 import { photoOf } from "./text";
@@ -289,14 +290,21 @@ export function brandRate(offers: Prisma.BrandOfferGetPayload<{ include: { sourc
   return q.cents === null ? null : q.savingsBps;
 }
 
-export async function brandDirectory(): Promise<BrandCard[]> {
-  const rows = await db.brand.findMany({ where: { hidden: false }, include: brandWithOffers, orderBy: { name: "asc" } });
-  return rows.map((b) => ({ slug: b.slug, name: b.name, products: b._count.products, bps: brandRate(b.offers), isSample: b.isSample }));
+/** A brand known only through the owner's personal discounts is the owner's business until something from it can be offered. */
+function isOffered(b: Prisma.BrandGetPayload<{ include: typeof brandWithOffers }>): boolean {
+  return b._count.products > 0 || !b.offers.length || b.offers.some((o) => !isPersonal(o.source.recipientPolicy)) || brandRate(b.offers) !== null;
+}
+
+/** The only way a shopper's page looks brands up, so one that is just the owner's can't slip through. */
+export async function brandDirectory(where: Prisma.BrandWhereInput = {}): Promise<BrandCard[]> {
+  const rows = await db.brand.findMany({ where: { AND: [{ hidden: false }, where] }, include: brandWithOffers, orderBy: { name: "asc" } });
+  return rows.filter(isOffered).map((b) => ({ slug: b.slug, name: b.name, products: b._count.products, bps: brandRate(b.offers), isSample: b.isSample }));
 }
 
 export async function brandView(slug: string) {
   const b = await db.brand.findFirst({ where: { slug, hidden: false }, include: brandWithOffers });
-  return b && { id: b.id, slug: b.slug, name: b.name, blurb: b.blurb, websiteUrl: b.websiteUrl, products: b._count.products, bps: brandRate(b.offers), isSample: b.isSample };
+  if (!b || !isOffered(b)) return null;
+  return { id: b.id, slug: b.slug, name: b.name, blurb: b.blurb, websiteUrl: b.websiteUrl, products: b._count.products, bps: brandRate(b.offers), isSample: b.isSample };
 }
 
 // ---------------------------------------------------------- collections

@@ -8,10 +8,11 @@ import { ActionForm, Submit } from "@/components/forms";
 import { Plate } from "@/components/Photo";
 import { Sums } from "@/components/Sums";
 import { requireAdmin } from "@/lib/auth";
+import { providerFor } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { moneyExact, moneyInput } from "@/lib/money";
 import { ORDER_FLOW, STATUS_LABEL } from "@/lib/order-status";
-import { ledger, orderInclude, orderTotals } from "@/lib/orders";
+import { giftableNow, ledger, orderInclude, orderTotals } from "@/lib/orders";
 import { PAY_LABELS } from "@/lib/settings";
 import { day, dayShort, hostOf } from "@/lib/text";
 
@@ -27,9 +28,11 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
   if (!Number.isSafeInteger(number) || number < 1 || number > 2_147_483_647) notFound();
   const o = await db.order.findUnique({ where: { number }, include: orderInclude });
   if (!o) notFound();
-  const programs = await db.discountSource.findMany({ select: { id: true, name: true, recipientPolicy: true, restrictions: true }, orderBy: { name: "asc" } });
+  const programs = await db.discountSource.findMany({ select: { id: true, slug: true, name: true, recipientPolicy: true, restrictions: true }, orderBy: { name: "asc" } });
   const used = new Set(o.items.flatMap((i) => (i.removed ? [] : i.buyWith ?? [])));
-  const limited = programs.filter((p) => used.has(p.id) && p.recipientPolicy !== "ALLOWED");
+  const giftable = await giftableNow(db, o.items);
+  // A program that allows giftable items only is in the way when one of its items isn't giftable today.
+  const limited = programs.filter((p) => used.has(p.id) && p.recipientPolicy !== "ALLOWED" && (p.recipientPolicy !== "GIFTABLE_ONLY" || o.items.some((i) => !i.removed && i.buyWith === p.id && !giftable.has(i.id))));
   const t = orderTotals(o), paid = o.payments.reduce((n, p) => n + p.cents, 0), due = Math.max(0, (o.confirmedTotal ?? 0) - paid);
   const editable = ["REQUESTED", "CONFIRMED", "AWAITING_PAYMENT"].includes(o.status);
   const settled = !editable && o.status !== "CANCELED";
@@ -39,7 +42,7 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
   const rules = limited.length > 0 && (
     <div className="notice">
       <p><strong>You can&rsquo;t buy this yet</strong></p>
-      {limited.map((p) => <p key={p.id}>{p.recipientPolicy === "MEMBER_ONLY" ? <><Link className="link" href={`/admin/sources/${p.id}`}>{p.name}</Link> is only for your own use. Choose another way to buy these items.</> : <>Read <Link className="link" href={`/admin/sources/${p.id}`}>{p.name}</Link>&rsquo;s rules on buying for someone else, then say what they allow.</>}{p.restrictions && <><br /><span className="muted small">{p.restrictions}</span></>}</p>)}
+      {limited.map((p) => <p key={p.id}>{p.recipientPolicy === "MEMBER_ONLY" ? <><Link className="link" href={`/admin/sources/${p.id}`}>{p.name}</Link> is only for your own use. Choose another way to buy these items.</> : p.recipientPolicy === "GIFTABLE_ONLY" ? <>{p.name} only allows this for items it marks as giftable. Check {o.items.filter((i) => !i.removed && i.buyWith === p.id && !giftable.has(i.id)).map((i) => i.name).join(", ")} in <Link className="link" href={providerFor(p.slug) ? `/admin/connections/${p.slug}` : `/admin/sources/${p.id}`}>{providerFor(p.slug) ? "Connections" : "Programs"}</Link>, or choose another way to buy.</> : <>Read <Link className="link" href={`/admin/sources/${p.id}`}>{p.name}</Link>&rsquo;s rules on buying for someone else, then say what they allow.</>}{p.restrictions && <><br /><span className="muted small">{p.restrictions}</span></>}</p>)}
     </div>
   );
 

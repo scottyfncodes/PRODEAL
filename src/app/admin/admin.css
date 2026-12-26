@@ -100,3 +100,11 @@
 .preview { display: grid; gap: 8px; }
 .preview ul { list-style: disc; padding-left: 18px; }
 input[type="file"] { font-size: 15px; padding-block: 6px; max-width: 100%; }
+.rules { display: grid; gap: 12px; }
+.offer-line { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: center; padding-block: 10px; font-weight: 580; }
+.offer-line .plate { width: 44px; }
+.offer-line .muted, .offer-line .gone { font-weight: 400; }
+.ends.flush { padding-top: 0; }
+.rows.bare { border-top: 0; margin-top: -16px; }
+.admin h2 + .list-note { margin-top: -4px; }
+.admin .block h3 { margin-top: 18px; }

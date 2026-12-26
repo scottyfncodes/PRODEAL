@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { deleteProduct, saveProduct } from "@/app/actions/admin";
 import { compareSizes, pricingInclude, priceOf, readSpecs } from "@/lib/catalog";
+import { providerFor } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { money, moneyInput, percent } from "@/lib/money";
 import type { Rejection } from "@/lib/pricing";
@@ -19,7 +20,7 @@ export const editInclude = {
 type Editing = Prisma.ProductGetPayload<{ include: typeof editInclude }>;
 
 const WHY: Record<Rejection["why"], string> = {
-  inactive: "turned off", expired: "expired", "member-only": "only for your own use", excluded: "excluded", "no-rate": "no discount entered", "above-retail": "not below retail",
+  inactive: "turned off", expired: "expired", "member-only": "only for your own use", "not-giftable": "not marked giftable, so only for you", "gift-unchecked": "giftable mark needs another look", excluded: "excluded", "no-rate": "no discount entered", "above-retail": "not below retail",
 };
 
 export interface Prefill { request?: string; url?: string; name?: string; brand?: string; msrp?: string; sizes?: string; colors?: string }
@@ -78,6 +79,7 @@ export async function ProductForm({ product: p, prefill = {} }: { product?: Edit
                   </div>
                   <label className="field"><span>Good through</span><input name={`offerUntil:${s.id}`} type="date" defaultValue={lastDay(o?.expiresAt ?? null)} /></label>
                   <label className="check"><input type="checkbox" name={`offerConfirmed:${s.id}`} defaultChecked={o?.confidence === "CONFIRMED"} />I checked this price at the source</label>
+                  {s.recipientPolicy === "GIFTABLE_ONLY" && providerFor(s.slug)?.gift !== "event" && <><input type="hidden" name={`offerGift:${s.id}`} value="1" /><label className="check"><input type="checkbox" name={`offerGiftable:${s.id}`} defaultChecked={Boolean(o?.giftSeenAt)} />It&rsquo;s marked giftable{o?.giftSeenAt && <span className="muted small">Seen {day(o.giftSeenAt)}</span>}</label></>}
                   <label className="check"><input type="checkbox" name={`offerExcluded:${s.id}`} defaultChecked={o?.excluded} />This program excludes it</label>
                 </fieldset>
               );

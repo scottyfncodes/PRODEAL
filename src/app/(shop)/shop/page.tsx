@@ -4,7 +4,7 @@ import { Grid } from "@/components/ProductCard";
 import { Icon } from "@/components/icons";
 import { FilterDialog, FilterPanel, SortSelect } from "@/components/ShopFilters";
 import { requireUser } from "@/lib/auth";
-import { PRICE_BANDS, readShopQuery, savedIds, shop, type ShopQuery } from "@/lib/catalog";
+import { brandDirectory, PRICE_BANDS, readShopQuery, savedIds, shop, type ShopQuery } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { plural } from "@/lib/text";
 
@@ -33,8 +33,8 @@ export default async function Shop({ searchParams }: PageProps<"/shop">) {
     shop(q),
     savedIds(me.id),
     db.category.findMany({ where: { slug: { in: q.category } } }),
-    db.brand.findMany({ where: { slug: { in: q.brand } }, select: { slug: true, name: true } }),
-    q.q.length > 1 ? db.brand.findMany({ where: { hidden: false, name: { contains: q.q, mode: "insensitive" } }, orderBy: { name: "asc" }, take: 6, select: { slug: true, name: true } }) : [],
+    q.brand.length ? brandDirectory({ slug: { in: q.brand } }) : [],
+    q.q.length > 1 ? brandDirectory({ name: { contains: q.q, mode: "insensitive" } }).then((b) => b.slice(0, 6)) : [],
   ]);
   const { facets } = result;
 

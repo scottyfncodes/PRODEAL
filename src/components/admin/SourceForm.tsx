@@ -6,6 +6,7 @@ import { ActionForm } from "../forms";
 const POLICIES = [
   ["UNREVIEWED", "I haven't read the rules yet", "Its discounts show as estimates, and orders that use it can't go ahead."],
   ["ALLOWED", "The rules let me buy for family or as a gift", "Its checked prices can show as confirmed."],
+  ["GIFTABLE_ONLY", "Only items it marks as giftable, or a friends and family event", "Everything else from it stays yours alone."],
   ["MEMBER_ONLY", "It's only for my own use", "Its discounts are never offered to anyone."],
 ] as const;
 

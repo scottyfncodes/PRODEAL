@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { deleteBrand, saveBrand } from "@/app/actions/admin";
+import { providerFor } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { percent } from "@/lib/money";
 import { day, lastDay } from "@/lib/text";
@@ -39,6 +40,16 @@ export async function BrandForm({ brand: b }: { brand?: Editing }) {
                     <label className="field"><span>Up to, if it varies</span><input name={`max:${s.id}`} type="text" inputMode="decimal" defaultValue={o?.maxBps ? o.maxBps / 100 : ""} /></label>
                   </div>
                   <label className="field"><span>Good through</span><input name={`until:${s.id}`} type="date" defaultValue={lastDay(o?.expiresAt ?? null)} /></label>
+                  {s.recipientPolicy === "GIFTABLE_ONLY" && providerFor(s.slug)?.gift !== "item" && (
+                    <fieldset>
+                      <legend className="legend offer-legend">Friends and family event</legend>
+                      <input type="hidden" name={`event:${s.id}`} value="1" />
+                      <div className="row2">
+                        <label className="field"><span>% off</span><input name={`giftRate:${s.id}`} type="text" inputMode="decimal" defaultValue={o?.giftBps ? o.giftBps / 100 : ""} /></label>
+                        <label className="field"><span>Last day</span><input name={`giftUntil:${s.id}`} type="date" defaultValue={lastDay(o?.giftUntil ?? null)} /></label>
+                      </div>
+                    </fieldset>
+                  )}
                   <fieldset><legend className="legend offer-legend">Doesn&rsquo;t apply to</legend><div className="swatches">{categories.map((c) => <label className="pill" key={c.id}><input type="checkbox" name={`excluded:${s.id}`} value={c.slug} defaultChecked={o?.excludedCategories.includes(c.slug)} /><span>{c.name}</span></label>)}</div></fieldset>
                   <label className="field"><span>Other exclusions, for your reference</span><input name={`exclusions:${s.id}`} type="text" maxLength={500} defaultValue={o?.exclusions ?? ""} /></label>
                   <label className="check"><input type="checkbox" name={`confirmed:${s.id}`} defaultChecked={o?.confidence === "CONFIRMED"} />I checked this at the source{o?.lastVerifiedAt && <span className="muted small">{day(o.lastVerifiedAt)}</span>}</label>

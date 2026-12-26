@@ -6,7 +6,7 @@ import { percent } from "@/lib/money";
 import { plural } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Discount programs" };
-const POLICY = { UNREVIEWED: "Rules not read yet, so orders wait", ALLOWED: "Fine to buy for others", MEMBER_ONLY: "Only for you, so never offered" };
+const POLICY = { UNREVIEWED: "Rules not read yet, so orders wait", ALLOWED: "Fine to buy for others", GIFTABLE_ONLY: "Giftable items only. The rest is just for you", MEMBER_ONLY: "Only for you, so never offered" };
 
 export default async function Sources() {
   await requireAdmin();
@@ -14,7 +14,7 @@ export default async function Sources() {
   return (
     <>
       <div className="head"><h1>Discount programs</h1><Link className="btn small" href="/admin/sources/new">Add one</Link></div>
-      <p className="muted list-note">Your customer never sees these names, only the price they lead to.</p>
+      <p className="muted list-note">Your customer never sees these names, only the price they lead to. What&rsquo;s on file from each is in <Link className="link" href="/admin/connections">Connections</Link>.</p>
       <ul className="rows" role="list">
         {sources.map((s) => (
           <li key={s.id}><Link className="row split-row" href={`/admin/sources/${s.id}`}>

@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ProductCard, Rail } from "@/components/ProductCard";
 import { requireUser } from "@/lib/auth";
-import { cards, collections, collectionView, onSale, savedIds, type Card } from "@/lib/catalog";
+import { brandDirectory, cards, collections, collectionView, onSale, savedIds, type Card } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { moneyExact } from "@/lib/money";
 
@@ -32,7 +32,7 @@ export default async function Home() {
     cards({ featured: true }, 3),
     collections(),
     db.category.findMany({ where: { kind: "ACTIVITY", products: { some: { product: onSale } } }, orderBy: { sort: "asc" } }),
-    db.brand.findMany({ where: { featured: true, hidden: false }, orderBy: { name: "asc" }, take: 12, select: { slug: true, name: true } }),
+    brandDirectory({ featured: true }).then((b) => b.slice(0, 12)),
     db.order.findFirst({ where: { userId: me.id, status: "AWAITING_PAYMENT", paymentSentAt: null }, orderBy: { createdAt: "asc" } }),
   ]);
   const [season, ...others] = shelves;
