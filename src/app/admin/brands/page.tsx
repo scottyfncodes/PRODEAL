@@ -14,7 +14,7 @@ export default async function Brands({ searchParams }: PageProps<"/admin/brands"
   const q = String(params.q ?? "").trim().slice(0, 80), page = Math.min(1000, Math.max(1, Math.trunc(Number(params.page)) || 1));
   const where = q ? { name: { contains: q, mode: "insensitive" as const } } : {};
   const [brands, total] = await Promise.all([
-    db.brand.findMany({ where, include: { offers: { include: { source: { select: { name: true } } } }, _count: { select: { products: true } } }, orderBy: { name: "asc" }, skip: (page - 1) * TAKE, take: TAKE }),
+    db.brand.findMany({ where, include: { offers: { where: { active: true }, include: { source: { select: { name: true } } } }, _count: { select: { products: true } } }, orderBy: { name: "asc" }, skip: (page - 1) * TAKE, take: TAKE }),
     db.brand.count({ where }),
   ]);
   const href = (p: number) => `/admin/brands?${new URLSearchParams({ ...(q ? { q } : {}), page: String(p) })}`;

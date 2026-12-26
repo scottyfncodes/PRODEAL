@@ -290,10 +290,11 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
       if (!id) created = brandId;
       for (const { listed, sourceId, ...o } of offers) {
         const where = { brandId_sourceId: { brandId, sourceId } };
-        if (!listed) { await tx.brandOffer.deleteMany({ where: { brandId, sourceId } }); continue; }
+        // Kept, turned off, so its terms are there if it comes back.
+        if (!listed) { await tx.brandOffer.updateMany({ where: { brandId, sourceId }, data: { active: false } }); continue; }
         const old = await tx.brandOffer.findUnique({ where });
         const same = old?.confidence === "CONFIRMED" && old.minBps === o.minBps && old.maxBps === o.maxBps;
-        const terms = { ...o, lastVerifiedAt: o.confidence !== "CONFIRMED" ? null : same ? old.lastVerifiedAt : new Date() };
+        const terms = { ...o, active: true, lastVerifiedAt: o.confidence !== "CONFIRMED" ? null : same ? old.lastVerifiedAt : new Date() };
         await tx.brandOffer.upsert({ where, create: { brandId, sourceId, ...terms }, update: terms });
       }
       if (id) {
@@ -510,12 +511,29 @@ export async function setUpConnection(slug: string, _: FormState): Promise<FormS
   });
 }
 
-/** Looks at the whole public store again now, instead of waiting for the daily round. */
-export async function refreshRetail(_: FormState): Promise<FormState> {
+/** Looks at a program's brands in public stores now, instead of waiting for the next round. What doesn't fit in a minute follows by itself. */
+export async function refreshRetail(sourceId: string, _: FormState): Promise<FormState> {
   return run(async () => {
-    const { checked: seen, added, failed } = await syncRetail();
-    if (!seen && !added && failed) throw new Problem("The store's listings can't be reached right now. What's here stays as it was last seen.");
-    return `${[seen && `${plural(seen, "item")} checked`, added && `${plural(added, "new item")} added`].filter(Boolean).join(", ") || "Everything was already up to date"}.${failed ? " Some lookups didn't answer, so a few items keep their last check." : ""}`;
+    const { checked: seen, added, failed, left } = await syncRetail({ sourceId, forMs: 45_000 });
+    // The rest carries on after the answer, as long as one visit allows.
+    if (left) after(() => syncRetail({ sourceId, forMs: 170_000 }).then(() => revalidatePath("/", "layout")).catch((error: Error) => console.error("Retail lookup:", error.message)));
+    if (!seen && !added && failed) throw new Problem("The store listings can't be reached right now. What's here stays as it was last seen.");
+    return `${[seen && `${plural(seen, "item")} checked`, added && `${plural(added, "new item")} added`].filter(Boolean).join(", ") || "Everything was already up to date"}.${left ? ` ${plural(left, "brand")} still to go. They follow by themselves, a few at a time.` : ""}${failed ? " Some lookups didn't answer, so a few items keep their last check." : ""}`;
+  });
+}
+
+/** Which of a program's brands the owner can buy there, and any discount of its own. */
+export async function saveProgramBrands(sourceId: string, _: FormState, form: FormData): Promise<FormState> {
+  return run(async () => {
+    const source = await db.discountSource.findUniqueOrThrow({ where: { id: sourceId }, include: { brandOffers: { include: { brand: { select: { name: true } } } } } });
+    const shown = new Set(texts(form, "brand", 60)), on = new Set(texts(form, "on", 60));
+    const changes = source.brandOffers.filter((o) => shown.has(o.brandId)).flatMap((o) => {
+      const active = on.has(o.brandId), minBps = rate(form, `rate:${o.brandId}`, `${o.brand.name}'s discount`);
+      if (active === o.active && minBps === o.minBps) return [];
+      return [db.brandOffer.update({ where: { id: o.id }, data: { active, ...(minBps === o.minBps ? {} : { minBps, maxBps: null, confidence: "REPORTED" as const, lastVerifiedAt: null }) } })];
+    });
+    await db.$transaction(changes);
+    return changes.length ? `Saved ${plural(changes.length, "change")}. The shop follows right away.` : "Nothing had changed.";
   });
 }
 

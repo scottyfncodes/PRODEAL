@@ -26,6 +26,11 @@ describe("choosing between programs", () => {
   it("prefers a confirmed price over a lower guess", () => {
     expect(q({ brandOffers: [brand(source("a"), 7000)], productOffers: [item(source("b"), { priceCents: 12000 })] })).toMatchObject({ cents: 12000, state: "CONFIRMED" });
   });
+  it("doesn't assume a store sells everything a brand makes", () => {
+    const shop = brand(source("shop", { kind: "RETAILER" }), 6000), program = brand(source("a"), 3000);
+    expect(q({ fromStores: true, brandOffers: [shop, program] })).toMatchObject({ cents: 14000, sourceName: "a", rejected: [{ sourceId: "shop", why: "may-not-carry" }] });
+    expect(q({ brandOffers: [shop, program] })).toMatchObject({ cents: 8000, sourceName: "shop" });
+  });
   it("takes the best estimate when nothing is confirmed", () => {
     expect(q({ brandOffers: [brand(source("a"), 4000), brand(source("b"), 5000)] })).toMatchObject({ cents: 10000, sourceName: "b", state: "ESTIMATED" });
   });

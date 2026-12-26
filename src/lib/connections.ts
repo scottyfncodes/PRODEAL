@@ -4,9 +4,10 @@ import { RETAIL_SLUG } from "./retail";
 
 /**
  * The four places the owner's prices come from. The three memberships offer
- * members no API, feed or export, so what's in them is brought in by hand from
- * the owner's own account. The North Face is priced from its public store,
- * which is live (retail.ts). Rates and brand lists live in the database.
+ * members no API, feed or export, and rule out automatic access, so their own
+ * pages are never read. What they carry is kept current from public stores
+ * instead (retail.ts), priced from the owner's discount. Rates and brand lists
+ * live in the database.
  */
 
 export interface Provider {
@@ -16,9 +17,7 @@ export interface Provider {
   siteUrl: string;
   /** Pages and photos on these belong to the program: its links stay with the owner and its photos aren't used. */
   hosts: string[];
-  /** Kept current from the brand's public store. */
-  live?: boolean;
-  /** For a membership: why nothing arrives by itself. */
+  /** For a membership: why the account itself can't be linked. */
   whyNotLive?: string;
 }
 
@@ -28,7 +27,7 @@ export const PROVIDERS: Provider[] = [
   { slug: "outdoor-prolink", name: "Outdoor Prolink", kind: "DIRECTORY", siteUrl: "https://www.outdoorprolink.com/", hosts: ["outdoorprolink.com"], whyNotLive: PROLINK_WHY },
   { slug: "pursuit-prolink", name: "Pursuit Prolink", kind: "DIRECTORY", siteUrl: "https://outdoorprolink.com/pursuit-prolink", hosts: ["outdoorprolink.com", "pursuitprolink.com"], whyNotLive: PROLINK_WHY },
   { slug: "expertvoice", name: "ExpertVoice", kind: "DIRECTORY", siteUrl: "https://www.expertvoice.com/", hosts: ["expertvoice.com", "experticity.com"], whyNotLive: "Its integrations are for brands and stores, not members, and its agreement rules out automatic downloads." },
-  { slug: RETAIL_SLUG, name: "The North Face", kind: "BRAND", siteUrl: "https://www.thenorthface.com/", hosts: ["thenorthface.com", "thenorthfacepro.com"], live: true },
+  { slug: RETAIL_SLUG, name: "The North Face", kind: "BRAND", siteUrl: "https://www.thenorthface.com/", hosts: ["thenorthface.com", "thenorthfacepro.com"] },
 ];
 
 export const providerFor = (slug: string | undefined): Provider | undefined => PROVIDERS.find((p) => p.slug === slug);

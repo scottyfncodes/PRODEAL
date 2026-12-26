@@ -4,7 +4,7 @@ import { sameSecret } from "@/lib/secrets";
 
 export const maxDuration = 300;
 
-/** The daily look at everything kept current from a public store. */
+/** A round of keeping the shop current from public stores. It does what is due and fits; the next one carries on. */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || !sameSecret(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) return new Response("Not found", { status: 404 });

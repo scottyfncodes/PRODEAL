@@ -8,6 +8,7 @@ import { ActionForm, Submit } from "@/components/forms";
 import { Plate } from "@/components/Photo";
 import { Sums } from "@/components/Sums";
 import { requireAdmin } from "@/lib/auth";
+import { priceOf, pricingInclude } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { moneyExact, moneyInput } from "@/lib/money";
 import { ORDER_FLOW, STATUS_LABEL } from "@/lib/order-status";
@@ -29,7 +30,10 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
   if (!o) notFound();
   const programs = await db.discountSource.findMany({ select: { id: true, name: true, restrictions: true }, orderBy: { name: "asc" } });
   const used = new Set(o.items.flatMap((i) => (i.removed ? [] : i.buyWith ?? [])));
-  const live = new Set((await db.product.findMany({ where: { id: { in: o.items.flatMap((i) => i.productId ?? []) }, retailIds: { isEmpty: false } }, select: { id: true } })).map((p) => p.id));
+  const products = await db.product.findMany({ where: { id: { in: o.items.flatMap((i) => i.productId ?? []) } }, include: pricingInclude });
+  const live = new Set(products.filter((p) => p.retailIds.length).map((p) => p.id));
+  // Today's price at every program that has it, so the best one is plain.
+  const prices = Object.fromEntries(products.map((p) => [p.id, priceOf(p).candidates.map(({ sourceId, cents, state }) => ({ sourceId, cents, state }))]));
   const t = orderTotals(o), paid = o.payments.reduce((n, p) => n + p.cents, 0), due = Math.max(0, (o.confirmedTotal ?? 0) - paid);
   const editable = ["REQUESTED", "CONFIRMED", "AWAITING_PAYMENT"].includes(o.status);
   const settled = !editable && o.status !== "CANCELED";
@@ -70,8 +74,8 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
           {o.status === "AWAITING_PAYMENT" ? null : <h2>{o.status === "REQUESTED" ? "Check and confirm" : "Prices"}</h2>}
           {conditions}
           {o.status === "AWAITING_PAYMENT" ? (
-            <details className="fold"><summary>Change prices or the total<small>{moneyExact(o.confirmedTotal ?? 0)}</small></summary><div><OrderEditor order={o} live={live} programs={programs} action={confirmOrderAction.bind(null, number)} /></div></details>
-          ) : <OrderEditor order={o} live={live} programs={programs} action={confirmOrderAction.bind(null, number)} />}
+            <details className="fold"><summary>Change prices or the total<small>{moneyExact(o.confirmedTotal ?? 0)}</small></summary><div><OrderEditor order={o} live={live} programs={programs} prices={prices} action={confirmOrderAction.bind(null, number)} /></div></details>
+          ) : <OrderEditor order={o} live={live} programs={programs} prices={prices} action={confirmOrderAction.bind(null, number)} />}
         </section>
       )}
       {o.status === "AWAITING_PAYMENT" && payment}
@@ -107,7 +111,7 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
                       {i.sourceUrl && <a className="link" href={i.sourceUrl} target="_blank" rel="noopener noreferrer">{hostOf(i.sourceUrl)}</a>}
                       {i.productId && live.has(i.productId) && <a className="link" href={`/admin/products/${i.productId}/store`} target="_blank" rel="noopener noreferrer">Open it at the store</a>}</div></div>
                   {!i.removed && <label className="field cost"><span>What each one cost you</span><input name={`cost:${i.id}`} type="text" inputMode="decimal" defaultValue={moneyInput(i.costCents)} /></label>}
-                  {!i.removed && o.status === "PAYMENT_RECEIVED" && <BuyWith id={i.id} value={i.buyWith} programs={programs} />}
+                  {!i.removed && o.status === "PAYMENT_RECEIVED" && <BuyWith id={i.id} value={i.buyWith} programs={programs} prices={prices[i.productId ?? ""]} />}
                 </div>
               ))}
             </div>

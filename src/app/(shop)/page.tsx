@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ProductCard, Rail } from "@/components/ProductCard";
 import { requireUser } from "@/lib/auth";
-import { brandDirectory, cards, collections, collectionView, onSale, savedIds, type Card } from "@/lib/catalog";
+import { brandDirectory, cards, collections, collectionView, justIn, onSale, savedIds, type Card } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { moneyExact } from "@/lib/money";
 
@@ -26,9 +26,11 @@ const Head = ({ title, href, label = "See all" }: { title: string; href?: string
 
 export default async function Home() {
   const me = await requireUser();
-  const [saved, all, picks, shelves, activities, brands, due] = await Promise.all([
+  const [saved, checked, newest, picks, shelves, activities, brands, due] = await Promise.all([
     savedIds(me.id),
-    cards({}, 400),
+    // Only prices someone has checked are ever called a saving here.
+    cards({ OR: [{ overrideCents: { not: null } }, { offers: { some: { confidence: "CONFIRMED" } } }] }, 200),
+    justIn(24),
     cards({ featured: true }, 3),
     collections(),
     db.category.findMany({ where: { kind: "ACTIVITY", products: { some: { product: onSale } } }, orderBy: { sort: "asc" } }),
@@ -38,13 +40,12 @@ export default async function Home() {
   const [season, ...others] = shelves;
   const seasonal = season ? await collectionView(season.slug) : null;
   const buyable = (c: Card) => c.available;
-  // Only prices someone has checked are ever called a saving here.
   const featured = picks.filter(buyable);
   const early = new Set([...(seasonal?.cards.slice(0, 4) ?? []), ...featured].map((c) => c.id));
-  const best = all.filter((c) => buyable(c) && !early.has(c.id) && c.price.state === "CONFIRMED" && c.price.savingsCents > 0).sort((a, b) => b.price.savingsBps - a.price.savingsBps).slice(0, 4);
+  const best = checked.filter((c) => buyable(c) && !early.has(c.id) && c.price.state === "CONFIRMED" && c.price.savingsCents > 0).sort((a, b) => b.price.savingsBps - a.price.savingsBps).slice(0, 4);
   // Nothing appears twice while there is enough to go around.
   const shown = new Set([...early, ...best.map((c) => c.id)]);
-  const fresh = all.filter((c) => buyable(c) && !shown.has(c.id)).slice(0, 10);
+  const fresh = newest.filter((c) => buyable(c) && !shown.has(c.id)).slice(0, 10);
 
   return (
     <>

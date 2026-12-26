@@ -7,12 +7,12 @@ import type { FormState } from "@/lib/forms";
 import { hostOf } from "@/lib/text";
 import { Result } from "../forms";
 import { Icon } from "../icons";
-import { BuyWith, type Program } from "./BuyWith";
+import { BuyWith, type Compared, type Program } from "./BuyWith";
 
 type Order = Pick<FullOrder, "items" | "shippingCents" | "taxCents" | "message" | "status">;
 
 /** Final prices, item by item, with the total kept in view as they're typed. */
-export function OrderEditor({ order, live, programs, action }: { order: Order; live: Set<string>; programs: Program[]; action: (s: FormState, f: FormData) => Promise<FormState> }) {
+export function OrderEditor({ order, live, programs, prices, action }: { order: Order; live: Set<string>; programs: Program[]; prices: Record<string, Compared[]>; action: (s: FormState, f: FormData) => Promise<FormState> }) {
   const [state, run, pending] = useActionState(action, {});
   const [rows, setRows] = useState(() => order.items.map((i) => ({ id: i.id, price: moneyInput(i.finalCents ?? i.quotedCents), cost: moneyInput(i.costCents), quantity: String(i.quantity), removed: i.removed })));
   const [shipping, setShipping] = useState(moneyInput(order.shippingCents)), [tax, setTax] = useState(moneyInput(order.taxCents));
@@ -46,7 +46,7 @@ export function OrderEditor({ order, live, programs, action }: { order: Order; l
                 <label className="field"><span>Your cost</span><input name={`cost:${i.id}`} type="text" inputMode="decimal" value={r.cost} disabled={r.removed} placeholder="Optional" onChange={(e) => set(i.id, { cost: e.target.value })} /></label>
                 <label className="field"><span>Qty</span><input name={`quantity:${i.id}`} type="number" inputMode="numeric" min={1} max={99} value={r.quantity} readOnly={r.removed} onChange={(e) => set(i.id, { quantity: e.target.value })} /></label>
               </div>
-              <BuyWith id={i.id} value={i.buyWith} programs={programs} disabled={r.removed} />
+              <BuyWith id={i.id} value={i.buyWith} programs={programs} prices={prices[i.productId ?? ""]} disabled={r.removed} />
               <label className="check"><input type="checkbox" name={`removed:${i.id}`} checked={r.removed} onChange={(e) => set(i.id, { removed: e.target.checked })} />Can&rsquo;t get this one</label>
             </div>
           );

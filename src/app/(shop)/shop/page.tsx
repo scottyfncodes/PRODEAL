@@ -22,7 +22,7 @@ function link(q: ShopQuery, change: Partial<ShopQuery>): string {
   if (n.price) p.set("price", n.price);
   if (n.savings) p.set("savings", String(n.savings));
   if (n.confirmed) p.set("confirmed", "1");
-  if (n.sort !== "new") p.set("sort", n.sort);
+  if (n.sort !== "top") p.set("sort", n.sort);
   if (n.page > 1) p.set("page", String(n.page));
   const s = p.toString();
   return s ? `/shop?${s}` : "/shop";

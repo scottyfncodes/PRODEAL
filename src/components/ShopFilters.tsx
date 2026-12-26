@@ -7,7 +7,7 @@ import { Icon } from "./icons";
 
 type Props = { facets: ShopResult["facets"]; query: ShopQuery };
 
-const SORTS = { new: "Newest", savings: "Biggest savings", low: "Price, low to high", high: "Price, high to low", name: "Name" };
+const SORTS = { top: "Featured", new: "Newest", savings: "Biggest savings", low: "Price, low to high", high: "Price, high to low", name: "Name" };
 const BANDS = [["u50", "Under $50"], ["50-150", "$50 to $150"], ["150-300", "$150 to $300"], ["300", "$300 and up"]];
 
 /** The form's answers as an address. Search and sort are kept; the page starts over. */
@@ -51,8 +51,8 @@ function Fields({ facets, query }: Props) {
       {facets.fits && group("Made for", <>{[["", "Everyone"], ["men", "Men"], ["women", "Women"]].map(([v, l]) => <label className="check" key={v}><input type="radio" name="fit" value={v} defaultChecked={query.fit === v} />{l}</label>)}</>, true)}
       {facets.activity.length > 0 && group("Activity", <Checks name="category" items={facets.activity} chosen={query.category} />, true)}
       {facets.type.length > 0 && group("Type", <Checks name="category" items={facets.type} chosen={query.category} />, has(facets.type, query.category))}
-      {facets.brand.length > 0 && group("Brand", <Checks name="brand" items={facets.brand} chosen={query.brand} />, query.brand.length > 0)}
-      {facets.size.length > 0 && group("Size", <div className="swatches">{facets.size.map((f) => <label className="pill" key={f.value}><input type="checkbox" name="size" value={f.value} defaultChecked={query.size.includes(f.value)} /><span>{f.label}</span></label>)}</div>, query.size.length > 0)}
+      {facets.brand.length > 0 && group("Brand", <div className="long"><Checks name="brand" items={facets.brand} chosen={query.brand} /></div>, query.brand.length > 0)}
+      {facets.size.length > 0 && group("Size", <div className="swatches long">{facets.size.map((f) => <label className="pill" key={f.value}><input type="checkbox" name="size" value={f.value} defaultChecked={query.size.includes(f.value)} /><span>{f.label}</span></label>)}</div>, query.size.length > 0)}
       {facets.color.length > 0 && group("Color", <Checks name="color" items={facets.color} chosen={query.color} />, query.color.length > 0)}
       {group("Price", <>{[["", "Any price"], ...BANDS].map(([v, l]) => <label className="check" key={v}><input type="radio" name="price" value={v} defaultChecked={query.price === v} />{l}</label>)}</>, query.price !== "")}
       {group("Savings", <>
@@ -95,7 +95,7 @@ export function SortSelect({ value }: { value: string }) {
   const apply = useApply();
   return (
     <label><span className="sr">Sort by</span>
-      <select key={value} defaultValue={value} onChange={(e) => apply.set("sort", e.target.value === "new" ? "" : e.target.value)}>
+      <select key={value} defaultValue={value} onChange={(e) => apply.set("sort", e.target.value === "top" ? "" : e.target.value)}>
         {Object.entries(SORTS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     </label>
