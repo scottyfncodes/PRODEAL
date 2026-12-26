@@ -90,6 +90,8 @@ model Brand {
   logoTriedAt  DateTime?
   /// Slugs from lib/categories.ts.
   categories   String[]      @default([])
+  /// What people search for to find it, best known first. The words lib/kinds.ts knows bring their synonyms along.
+  keywords     String[]      @default([])
   /// The typical discount, or its low end when it varies. Only ever typed by the owner. Null: price on request.
   minBps       Int?
   /// The high end when it varies.
