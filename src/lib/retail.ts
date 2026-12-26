@@ -202,15 +202,19 @@ export function categoriesFor(name: string, type?: string): string[] {
 const BY_SIZE = /duffel|luggage|suitcase/, BY_SIZE_TOO = /tent|tarp|shelter|sleeping|quilt|hammock|cooler|bottle|tumbler|mug|cup|rope|webbing|cordage|dry-?bag|sack|cookware|pots?\b|stove|kayak|canoe|raft|paddle|binocular|scope|rug|blanket|awning|crate/;
 /** What an ending says about the item itself. Any other on clothes and shoes is its color. */
 const MEANS = /\b(?:ski|snow|pair|pack|long|short|regular|tall|wide|narrow|slim|relaxed|low|mid|high|men|women|insulated|waterproof|lined|sale|new|set)\b/i;
-const NOT_GEAR = /\b(?:replacement|spare|sticker|decal|gift ?card|patch kit|repair kit|strollers?|car seats?|ammo|ammunition|rifles?|shotguns?|pistols?|handguns?|cbd|tennis|pickleball|padel|racquet|batting|(?:cine )?lens(?:es)? (?:set|kit)|used|demo|jr|refurbished|blemished)\b/i;
+const NOT_GEAR = /\b(?:replacement|spare|sticker|decal|gift ?card|patch kit|repair kit|strollers?|car seats?|ammo|ammunition|rifles?|shotguns?|pistols?|handguns?|cbd|tennis|pickleball|padel|racquet|batting|(?:cine )?lens(?:es)? (?:set|kit)|used|demo|jr|refurbished|blemished|jr\d+\w*)\b/i;
 const KIDS = /\b(?:kids?|boys?|girls?|toddlers?|baby|infants?|teens?|youth|juniors?)\b['’]?s?|\bcollection$|gift card/i;
 
 /**
  * Names another company sells under too, with the kinds of things (Channel3's
- * category) that are the outdoor maker's. JBL makes both spearguns and speakers.
+ * category) that are the right maker's. JBL is the speakers, not the spearguns.
  */
 const SHARED: Record<string, RegExp> = {
-  jbl: /fishing|diving|water-sports/, moment: /ski|snow|clothing|hats/, sherpa: /vehicle/, tune: /vehicle/, zag: /ski|snow/, zeiss: /(?:^| )optics(?: |$)/,
+  jbl: /audio-components (?:speakers|headphones-headsets)(?!.*(?:subwoofers|outdoor-speakers))/, moment: /ski|snow|clothing|hats/, sherpa: /vehicle/, tune: /vehicle/, zag: /ski|snow/, zeiss: /(?:^| )optics(?: |$)/,
+};
+/** What to ask for from a maker of something other than outdoor gear. Only what its own store sells counts: the rest is bulk packs and installers' parts. */
+const ASKS: Record<string, string[]> = {
+  jbl: ["flip", "flip 7", "charge", "charge 6", "go", "grip", "grip speaker", "clip 5 speaker", "xtreme speaker", "boombox 3 speaker", "partybox 520", "partybox 320 speaker", "authentics", "soundbar", "bar soundbar", "live headphones", "tune headphones", "tour one headphones", "endurance sport earbuds", "wave earbuds", "quantum gaming headset"],
 };
 /** Whether it's really somebody else's: "Santa Cruz Blur CC", listed under Fox Racing for its fork. */
 function anothers(p: Record<string, unknown>, title: string, maker: Maker): boolean {
@@ -230,7 +234,9 @@ export function readRetail(raw: unknown, maker: Maker = NORTH_FACE): RetailItem 
   if (name.length < 3) return null;
   const { nowCents, regularCents, inStock, store } = offer;
   const trail = arr(obj(p.category).path).map((c) => str(c.slug)).filter((s) => s !== "apparel-accessories").concat(str(obj(p.category).slug)).join(" ");
-  if (!house && (anothers(p, title, maker) || SHARED[makerKey(maker.name)]?.test(trail) === false)) return null;
+  const key = makerKey(maker.name), ownOnly = key in ASKS;
+  if (!house && (anothers(p, title, maker) || SHARED[key]?.test(trail) === false)) return null;
+  if (ownOnly && !arr(p.offers).some((o) => o.condition === "new" && ownStore(maker.name, str(o.domain).toLowerCase().replace(/^www\./, "")))) return null;
 
   const variants = obj(p.variants), options = arr(variants.options), chosen = arr(variants.selected);
   const values = (test: (name: string) => boolean) => options.filter((o) => test(str(o.name))).flatMap((o) => arr(o.values)).filter((v) => v.exists === true && str(v.label, 60));
@@ -245,6 +251,8 @@ export function readRetail(raw: unknown, maker: Maker = NORTH_FACE): RetailItem 
   // "Slip On - Kiwi" is named for its color, not its model.
   const last = house ? undefined : / [-–] ([\p{L}/ ]+)$/u.exec(name), end = last?.[1] ?? "", tint = last && !MEANS.test(end) && (/shoes?|clothing|glove|hat|sock/.test(JSON.stringify(p.category ?? "")) || [...choices, only].some((c) => c.toLowerCase() === end.toLowerCase())) ? end : "";
   if (last && tint && last.index > 2) name = name.slice(0, last.index);
+  // Its own store names each color apart: "Flip 7 Black".
+  else if (ownOnly && only && name.toLowerCase().endsWith(` ${only.toLowerCase()}`)) name = name.slice(0, -only.length).trim();
   const colors = choices.length ? choices : only || tint ? [only || tint] : [];
 
   // A size's stock is counted across every shop that sells the item. It's only this one's when nobody else does.
@@ -312,7 +320,7 @@ export const SEARCHES = [...["mens", "womens"].flatMap((who) => WORN.map((what) 
 
 /** How to ask about a maker at first. Many are named for ordinary words ("Arbor", "Contour"), so the gear is named too. */
 export const firstSearches = (maker: Maker) =>
-  [maker.name, ...["outdoor gear", "men's jacket", "women's jacket", "pants", "men's shoes boots", "women's shoes boots", "skis snowboards", "climbing gear", "bike", "kayak paddle", "camping", "backpack", "hunting fishing"].map((what) => `${maker.name} ${what}`)];
+  [maker.name, ...(ASKS[makerKey(maker.name)] ?? ["outdoor gear", "men's jacket", "women's jacket", "pants", "men's shoes boots", "women's shoes boots", "skis snowboards", "climbing gear", "bike", "kayak paddle", "camping", "backpack", "hunting fishing"]).map((what) => `${maker.name} ${what}`)];
 
 /** What to ask for next, once the full listings show the kinds of things it makes. */
 export function searchesFor(maker: Maker, found: unknown[]): string[] {
