@@ -56,9 +56,9 @@ export default async function Connection({ params, searchParams }: PageProps<"/a
         <section className="block" id="brands"><h2>Brands</h2>
           {brands.length === 0 ? <p className="muted">None yet. Add them with a list below and their items follow by themselves.</p> : (
             <div>
-              <details className="fold"><summary>What it carries for you<small>{plural(on.length, "brand")}{rated > 0 && `, ${rated} with their own discount`}</small></summary><div>
+              <details className="fold"><summary>Brands on file<small>{plural(on.length, "brand")}{rated > 0 && `, ${rated} with their own discount`}</small></summary><div>
                 <ActionForm action={saveProgramBrands.bind(null, s.id)} submit="Save brands" busy="Saving">
-                  <p className="muted small">Uncheck a brand you can&rsquo;t buy there and it leaves the shop, unless another program has it. Type a discount where it isn&rsquo;t the usual one.</p>
+                  <p className="muted small">These start from {s.name}&rsquo;s public list, not from your account. There&rsquo;s nothing you need to go through. If you find you can&rsquo;t buy a brand there, uncheck it and it leaves the shop, unless another program has it. Type a discount where it isn&rsquo;t the usual one.</p>
                   <ul className="brand-rates" role="list">
                     {brands.map((b) => (
                       <li key={b.id}>

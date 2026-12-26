@@ -131,6 +131,20 @@ describe("any other brand's listing", () => {
     expect(prices(at("bhphotovideo.com", 5000), at("rei.com", 5000))?.[0]).toBe(500000);
     expect(retailName("Women's Pine Ridge Birdie Skis - - 2026", maker)).toBe("Women's Birdie Skis - 2026");
   });
+  it("doesn't take a year for a price", () => {
+    expect(storeOffer({ offers: [{ url: "https://x.test/1", domain: "backcountry.com", condition: "new", availability: "InStock", price: { price: 2027, compare_at_price: null, currency: "USD" } }] }, { name: "Open Peak" })).toBeNull();
+  });
+  it("leaves out another company's goods that carry the name", () => {
+    const listed = (maker: string, title: string, brands: string[], ...path: string[]) => readRetail({
+      id: "abc123", title, brands: brands.map((name) => ({ name })), images: [], category: { path: path.map((slug) => ({ slug })), slug: path.at(-1) },
+      offers: [{ url: "https://x.test/1", domain: "backcountry.com", condition: "new", availability: "InStock", price: { price: 300, compare_at_price: null, currency: "USD" } }],
+    }, { name: maker }) !== null;
+    expect(listed("Fox Racing", "Santa Cruz Bicycles Blur CC", ["Santa Cruz", "Fox Racing", "SRAM"], "sporting-goods", "bicycles")).toBe(false);
+    expect(listed("Fox Racing", "Fox Racing Ranger Jersey", ["Fox Racing", "SRAM"], "clothing")).toBe(true);
+    expect(listed("Backcountry Access", "BCA Dozer 1T Avalanche Shovel", ["BCA", "Backcountry Access"], "sporting-goods")).toBe(true);
+    expect(listed("ZEISS", "ZEISS Batis 18mm Lens for Sony E", ["ZEISS"], "cameras-optics", "camera-optic-accessories", "camera-lenses")).toBe(false);
+    expect(listed("ZEISS", "ZEISS Conquest HD 10x42", ["ZEISS"], "cameras-optics", "optics", "binoculars")).toBe(true);
+  });
   it("believes only the brand's own store and known outdoor shops", () => {
     expect(prices(at("some-reseller.shop", 200))).toBeNull();
     expect(prices(at("rei.com", 200, null, { condition: "used" }))).toBeNull();

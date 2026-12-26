@@ -18,7 +18,7 @@ export default async function Connections() {
   return (
     <>
       <h1>Connections</h1>
-      <p className="muted list-note">What your programs carry is kept current from public stores. Your prices are estimates from each program&rsquo;s discount until you confirm them.</p>
+      <p className="muted list-note">The brands come from each program&rsquo;s public list, and their items from public stores. Neither shows what your own account can buy. Your prices are estimates until you confirm them.</p>
       <ul className="rows" role="list">
         {all.map(({ provider: p, source: s, brands, items, waiting, due, checkedAt }) => (
           <li key={p.slug}><Link className="row split-row" href={`/admin/connections/${p.slug}`}>

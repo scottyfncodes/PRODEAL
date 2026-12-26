@@ -33,7 +33,7 @@ export async function BrandForm({ brand: b }: { brand?: Editing }) {
                 <summary>{s.name}<small>{o ? (o.minBps ? `${percent(o.minBps)}${o.maxBps ? ` to ${percent(o.maxBps)}` : ""} off` : s.defaultBps ? `Usual ${percent(s.defaultBps)} off` : "Listed, rate not known") : "Not listed"}</small></summary>
                 <div>
                   <input type="hidden" name="offer" value={s.id} />
-                  <label className="check"><input type="checkbox" name={`listed:${s.id}`} defaultChecked={Boolean(o)} />This program carries {b?.name ?? "this brand"}</label>
+                  <label className="check"><input type="checkbox" name={`listed:${s.id}`} defaultChecked={Boolean(o)} />Use {s.name} for {b?.name ?? "this brand"}</label>
                   <div className="row2">
                     <label className="field"><span>% off</span><input name={`min:${s.id}`} type="text" inputMode="decimal" placeholder={s.defaultBps ? `Usual ${percent(s.defaultBps)}` : "If you know it"} defaultValue={o?.minBps ? o.minBps / 100 : ""} /></label>
                     <label className="field"><span>Up to, if it varies</span><input name={`max:${s.id}`} type="text" inputMode="decimal" defaultValue={o?.maxBps ? o.maxBps / 100 : ""} /></label>

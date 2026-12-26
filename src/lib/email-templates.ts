@@ -76,7 +76,7 @@ function sums(order: MailOrder): [string, string][] {
   const final = order.confirmedTotal !== null;
   const rows: [string, string][] = [
     ["Retail value", moneyExact(t.retailCents)],
-    ["Member savings", `-${moneyExact(t.savingsCents)}`],
+    [final ? "Savings" : "Estimated savings", `-${moneyExact(t.savingsCents)}`],
   ];
   if (t.unpricedLines) rows.push(["Still to be priced", plural(t.unpricedLines, "item")]);
   rows.push(["Shipping", order.shippingCents === null ? "To be confirmed" : order.shippingCents === 0 ? "Free" : moneyExact(order.shippingCents)]);
@@ -203,7 +203,7 @@ export const customerRequestDeclined = (customer: Person, title: string, reply: 
 
 export const customerInvite = (customer: Person, link: string) =>
   simple(customer.email, "Your invitation to PRODEAL", `Welcome, ${customer.name.split(" ")[0]}`, [
-    "You have a private outdoor shop with member prices. Choose a password and it's yours.",
+    "You have your own private outdoor shop. Choose a password and it's yours.",
     "The link works once, for 14 days.",
   ], { label: "Open your shop", url: link });
 
