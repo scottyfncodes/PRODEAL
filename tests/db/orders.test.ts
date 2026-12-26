@@ -15,7 +15,7 @@ const place = async () => { await fill(); return placeOrder(w.walt.id, KEY, "Ple
 const read = (number: number) => db.order.findUniqueOrThrow({ where: { number }, include: orderInclude });
 const confirm = async (n: number, o: { removeCup?: boolean; pay?: boolean } = {}) => {
   const order = await read(n);
-  await confirmOrder(n, { items: order.items.map((i) => ({ id: i.id, quantity: i.quantity, removed: Boolean(o.removeCup && i.name === "Cup"), finalCents: i.name === "Cup" ? 2500 : 12000, costCents: 9000 })), shippingCents: 1000, taxCents: 500, message: "", requestPayment: o.pay ?? true });
+  await confirmOrder(n, { items: order.items.map((i) => ({ id: i.id, quantity: i.quantity, removed: Boolean(o.removeCup && i.name === "Cup"), finalCents: i.name === "Cup" ? 2500 : 12000, costCents: 9000, buyWith: i.buyWith ?? "retail" })), shippingCents: 1000, taxCents: 500, message: "", requestPayment: o.pay ?? true });
 };
 const mails = (to?: string) => db.emailMessage.findMany({ where: to ? { to } : {}, orderBy: { createdAt: "asc" } });
 
@@ -48,6 +48,43 @@ describe("placing an order", () => {
   });
 });
 
+describe("what a program allows", () => {
+  const policy = (recipientPolicy: "UNREVIEWED" | "ALLOWED" | "MEMBER_ONLY") => db.discountSource.updateMany({ data: { recipientPolicy } });
+  const force = (n: number, status: "AWAITING_PAYMENT" | "PAYMENT_RECEIVED" | "ORDERED" | "SHIPPED") => setStatus(n, status, { note: "", notify: false });
+
+  it("asks for no money until the rules are read", async () => {
+    const n = await place();
+    await policy("UNREVIEWED");
+    await expect(confirm(n)).rejects.toThrow("rules on buying for someone else");
+    expect((await read(n)).status).toBe("REQUESTED");
+    await confirm(n, { pay: false });
+    for (const s of ["AWAITING_PAYMENT", "PAYMENT_RECEIVED", "ORDERED", "SHIPPED"] as const) await expect(force(n, s)).rejects.toThrow("rules");
+    await policy("ALLOWED");
+    await confirm(n);
+    expect((await read(n)).status).toBe("AWAITING_PAYMENT");
+  });
+  it("won't mark it bought if a program turns out to be for the member only", async () => {
+    const n = await place();
+    await confirm(n);
+    await recordPayment(n, { method: "Venmo", cents: 28000, reference: "" });
+    await policy("MEMBER_ONLY");
+    await expect(force(n, "ORDERED")).rejects.toThrow("only for your own use");
+    await db.orderItem.updateMany({ data: { buyWith: "retail" } });
+    await force(n, "ORDERED");
+    await force(n, "SHIPPED");
+    expect((await read(n)).status).toBe("SHIPPED");
+  });
+  it("has to be told how each item is bought, even with a price set by hand or a deleted program", async () => {
+    await db.product.update({ where: { id: w.coat.id }, data: { overrideCents: 11000 } });
+    const n = await place(), order = await read(n);
+    expect(order.items[0]).toMatchObject({ quotedState: "CONFIRMED", buyWith: null });
+    const go = (buyWith: string | null) => confirmOrder(n, { items: order.items.map((i) => ({ id: i.id, buyWith, quantity: 1, removed: false, finalCents: 1000, costCents: null })), shippingCents: 0, taxCents: 0, message: "", requestPayment: true });
+    await expect(go(null)).rejects.toThrow("Choose how you'll buy Coat");
+    await expect(go("a-deleted-program")).rejects.toThrow("Choose how");
+    await go("retail");
+  });
+});
+
 describe("confirming and paying", () => {
   it("adds up the final total and leaves out what can't be had", async () => {
     const n = await place();
@@ -56,7 +93,7 @@ describe("confirming and paying", () => {
   });
   it("needs a price on every item that's kept", async () => {
     const n = await place(), order = await read(n);
-    await expect(confirmOrder(n, { items: order.items.map((i) => ({ id: i.id, quantity: 1, removed: false, finalCents: null, costCents: null })), shippingCents: 0, taxCents: 0, message: "", requestPayment: true })).rejects.toThrow("Set a price");
+    await expect(confirmOrder(n, { items: order.items.map((i) => ({ id: i.id, quantity: 1, removed: false, finalCents: null, costCents: null, buyWith: "retail" })), shippingCents: 0, taxCents: 0, message: "", requestPayment: true })).rejects.toThrow("Set a price");
     expect((await read(n)).status).toBe("REQUESTED");
   });
   it("moves on only when the whole amount has arrived", async () => {

@@ -79,7 +79,7 @@ export async function placeOrder(userId: string, clientKey: string, note: string
               return {
                 productId: p.id, name: p.name, brandName: p.brand.name, imageUrl: l.card.image?.url, sourceUrl: p.sourceUrl, isSample: p.isSample,
                 size: l.size, color: l.color, quantity: l.quantity, msrpCents: p.msrpCents,
-                quotedCents: q.cents, quotedState: q.state, sourceName: q.sourceName, sort,
+                quotedCents: q.cents, quotedState: q.state, sourceName: q.sourceName, buyWith: q.sourceId, sort,
               };
             }),
           },
@@ -106,8 +106,28 @@ async function lock(tx: Prisma.TransactionClient, number: number): Promise<FullO
   return reload(tx, row.id);
 }
 
+/** An ordinary purchase at the shop's own price, with no program behind it. */
+export const RETAIL = "retail";
+
+/**
+ * Stops an order that a program's rules don't clearly allow. Every item has to say
+ * how it will be bought, and any program used has to have been marked as fine for
+ * buying for someone else. A program that has since been deleted doesn't count.
+ */
+async function assertMayBuy(tx: Prisma.TransactionClient, orderId: string): Promise<void> {
+  const items = await tx.orderItem.findMany({ where: { orderId, removed: false }, orderBy: { sort: "asc" } });
+  const programs = new Map((await tx.discountSource.findMany({ where: { id: { in: items.flatMap((i) => i.buyWith ?? []) } } })).map((s) => [s.id, s]));
+  for (const i of items) {
+    if (i.buyWith === RETAIL) continue;
+    const program = i.buyWith ? programs.get(i.buyWith) : undefined;
+    if (!program) throw new OrderError(`Choose how you'll buy ${i.name} first.`);
+    if (program.recipientPolicy === "MEMBER_ONLY") throw new OrderError(`${program.name} is only for your own use, so ${i.name} can't be bought with it. Choose another way to buy it.`);
+    if (program.recipientPolicy !== "ALLOWED") throw new OrderError(`Read ${program.name}'s rules on buying for someone else first, then say what they allow in Programs.`);
+  }
+}
+
 export interface Confirmation {
-  items: { id: string; finalCents: number | null; costCents: number | null; quantity: number; removed: boolean }[];
+  items: { id: string; buyWith: string | null; finalCents: number | null; costCents: number | null; quantity: number; removed: boolean }[];
   shippingCents: number;
   taxCents: number;
   message: string;
@@ -132,10 +152,11 @@ export async function confirmOrder(number: number, c: Confirmation): Promise<voi
       }
       await tx.orderItem.update({
         where: { id: item.id },
-        data: { removed: next.removed, quantity: next.quantity, finalCents: next.removed ? null : next.finalCents, costCents: next.costCents },
+        data: { removed: next.removed, quantity: next.quantity, finalCents: next.removed ? null : next.finalCents, costCents: next.costCents, buyWith: next.buyWith },
       });
     }
     if (!kept) throw new OrderError("Every item is marked unavailable. Cancel the order instead.");
+    if (c.requestPayment) await assertMayBuy(tx, order.id);
     const status: OrderStatus = c.requestPayment ? "AWAITING_PAYMENT" : "CONFIRMED";
     await tx.order.update({
       where: { id: order.id },
@@ -179,6 +200,8 @@ export async function setStatus(number: number, status: OrderStatus, opts: { not
     const order = await lock(tx, number);
     const needsTotal: OrderStatus[] = ["AWAITING_PAYMENT", "PAYMENT_RECEIVED", "ORDERED", "SHIPPED", "DELIVERED"];
     if (needsTotal.includes(status) && order.confirmedTotal === null) throw new OrderError("Confirm the order's prices and total first.");
+    // Once it has been bought, the record can still be corrected freely.
+    if (needsTotal.includes(status) && !["ORDERED", "SHIPPED", "DELIVERED"].includes(order.status)) await assertMayBuy(tx, order.id);
     if (opts.shipment) await tx.shipment.create({ data: { orderId: order.id, ...opts.shipment } });
     if (status !== order.status || opts.note) {
       await tx.order.update({ where: { id: order.id }, data: { status, events: { create: { status: status === order.status ? null : status, text: opts.note } } } });

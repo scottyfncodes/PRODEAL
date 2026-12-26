@@ -36,7 +36,7 @@ export default async function Today() {
   if (unsent) todo.push({ key: "mail", href: "/admin/settings#email", what: <><strong>{plural(unsent, "email")} not sent</strong><br /><span className="muted small">{emailConfigured() ? "Something went wrong on the way out" : "Email isn't connected yet"}</span></>, go: "See why" });
 
   const setup = [
-    ...unreviewed.map((s) => ({ key: s.id, href: `/admin/sources/${s.id}`, what: `Read ${s.name}'s rules on buying for someone else`, note: "Until you do, its prices show as estimates" })),
+    ...unreviewed.map((s) => ({ key: s.id, href: `/admin/sources/${s.id}`, what: `Read ${s.name}'s rules on buying for someone else`, note: "Until you do, orders that use it can't go ahead" })),
     ...(methods.some((m) => m.enabled) ? [] : [{ key: "pay", href: "/admin/settings#payments", what: "Add how you'd like to be paid", note: "Venmo, Zelle, Cash App or PayPal" }]),
     ...(real ? [] : [{ key: "real", href: "/admin/products/new", what: "Add your first real product", note: samples ? "Only samples are in the shop now" : "The shop is empty" }]),
     ...(customers ? [] : [{ key: "who", href: "/admin/people", what: "Invite your customer", note: "They get a private link to choose a password" }]),

@@ -74,6 +74,8 @@ export interface Quote {
   savingsCents: number;
   savingsBps: number;
   sourceName: string | null;
+  /** The program behind the price. Null for a price set by hand, which doesn't say how it will be bought. */
+  sourceId: string | null;
   /** The winning price comes from a program whose recipient rules are unreviewed. */
   needsReview: boolean;
   candidates: Candidate[];
@@ -149,6 +151,7 @@ export function quote(input: PricingInput, now: Date = new Date()): Quote {
     savingsCents,
     savingsBps: input.msrpCents > 0 ? Math.round((savingsCents * 10000) / input.msrpCents) : 0,
     sourceName: override !== null ? "Your price" : (best?.sourceName ?? null),
+    sourceId: override !== null ? null : (best?.sourceId ?? null),
     needsReview: override === null && (best?.needsReview ?? false),
     candidates,
     rejected,

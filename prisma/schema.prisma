@@ -438,6 +438,8 @@ model OrderItem {
   quotedState PriceState
   /// Which source that price came from. Owner only.
   sourceName  String?
+  /// How the owner will buy it: a program's id, or "retail" for an ordinary purchase. Null until chosen. Owner only.
+  buyWith     String?
   /// What the customer pays, set on confirmation.
   finalCents  Int?
   /// What the owner paid the retailer, per unit. Owner only.
