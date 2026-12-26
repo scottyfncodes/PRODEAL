@@ -204,6 +204,16 @@ export async function syncRetail({ sourceId, forMs = 230_000 }: { sourceId?: str
   return { checked: again.checked, added: done.reduce((n, d) => n + d, 0), failed: again.failed + failed, left };
 }
 
+/** Starts on brands that have never been looked up as soon as someone visits, instead of at the next round. Does nothing while a round is under way. */
+export async function carryOn(forMs?: number): Promise<Round | null> {
+  const ago = (ms: number) => new Date(Date.now() - ms), mine = { AND: [carried, { hidden: false, isSample: false }] } satisfies Prisma.BrandWhereInput;
+  const [waiting, busy] = await Promise.all([
+    db.brand.count({ where: { ...mine, catalogAt: null, OR: [{ catalogTriedAt: null }, { catalogTriedAt: { lt: ago(5 * 60_000) } }] } }),
+    db.brand.count({ where: { catalogTriedAt: { gt: ago(60_000) } } }),
+  ]);
+  return waiting && !busy ? syncRetail({ forMs }) : null;
+}
+
 /** The store's own page for an item, for the owner to buy it. Its address is short-lived, so it's asked for each time. */
 export async function storePage(productId: string): Promise<string | null> {
   const p = await db.product.findUnique({ where: { id: productId }, select: { retailIds: true, retailStore: true, brand: { select: { name: true, matchKey: true } } } });

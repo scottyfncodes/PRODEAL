@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { productView, readShopQuery, shop } from "@/lib/catalog";
 import { connections, liveDetail, programBrands } from "@/lib/connection-status";
 import { db } from "@/lib/db";
-import { syncRetail } from "@/lib/retail-sync";
+import { carryOn, syncRetail } from "@/lib/retail-sync";
 import raw from "../retail-fixture.json";
 import { world } from "./setup";
 
@@ -93,6 +93,20 @@ it("stops when its time is up and carries on from there next time", async () => 
   expect(await syncRetail({ forMs: 0 })).toMatchObject({ added: 0, left: 2 });
   expect((await connections()).find((c) => c.provider.slug === "outdoor-prolink")).toMatchObject({ waiting: 2, checkedAt: null });
   expect(await syncRetail()).toMatchObject({ left: 0 });
+});
+
+it("starts on new brands when someone visits, once at a time", async () => {
+  expect(await carryOn()).toBeNull();
+  await carry("Aa Maker", [first]);
+  const both = await Promise.all([carryOn(), carryOn()]);
+  expect(both.some((r) => r?.left === 0)).toBe(true);
+  expect(calls.filter((q) => q === "Aa Maker")).toHaveLength(1);
+  // A round is under way, so a newly added brand waits.
+  await carry("Bb Maker", [first]);
+  expect(await carryOn()).toBeNull();
+  await db.brand.updateMany({ data: { catalogTriedAt: new Date(Date.now() - 2 * 60_000) } });
+  await db.brand.updateMany({ where: { name: "Bb Maker" }, data: { catalogTriedAt: null } });
+  expect(await carryOn()).toMatchObject({ left: 0 });
 });
 
 it("refreshes only the program asked for", async () => {

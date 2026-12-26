@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
+import { after } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { connections } from "@/lib/connection-status";
 import { percent } from "@/lib/money";
+import { carryOn } from "@/lib/retail-sync";
 import { ago, plural } from "@/lib/text";
 
+export const maxDuration = 300;
 export const metadata: Metadata = { title: "Connections" };
 
 export default async function Connections() {
   await requireAdmin();
+  after(() => carryOn().catch((error: Error) => console.error("Retail lookup:", error.message)));
   const [all, host] = await Promise.all([connections(), headers().then((h) => h.get("host") ?? "")]);
   return (
     <>
