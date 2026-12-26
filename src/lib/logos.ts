@@ -33,9 +33,12 @@ export async function collectLogos(ids: string[]): Promise<LogoResult[]> {
   return Promise.all(brands.map(collect));
 }
 
-/** Fills in missing logos on its own, a dozen at a time, until they're done or time is up. Each brand is claimed first, so two runs never repeat the work. */
+/**
+ * Fills in missing logos on its own, a dozen at a time, until they're done or time is up. Each brand is claimed first,
+ * so two runs never repeat the work. The log says which weren't found, and why.
+ */
 export async function collectMissingLogos(forMs: number): Promise<{ tried: number; found: number }> {
-  const until = Date.now() + forMs, total = { tried: 0, found: 0 };
+  const until = Date.now() + forMs, total = { tried: 0, found: 0 }, missed: Record<Missing, string[]> = { away: [], other: [], none: [] };
   const due = () => ({ logoUrl: null, websiteUrl: { not: null }, OR: [{ logoTriedAt: null }, { logoTriedAt: { lt: new Date(Date.now() - MONTH) } }] });
   const worker = async () => {
     while (Date.now() < until) {
@@ -44,9 +47,12 @@ export async function collectMissingLogos(forMs: number): Promise<{ tried: numbe
       const { count } = await db.brand.updateMany({ where: { AND: [{ id: next.id }, due()] }, data: { logoTriedAt: new Date() } });
       if (!count) continue;
       total.tried++;
-      if ((await collect(next)).url) total.found++;
+      const { url, missing } = await collect(next);
+      if (url) total.found++;
+      if (missing) missed[missing].push(next.name);
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  if (total.tried) console.info(`Logos: ${total.found} of ${total.tried} found.`, JSON.stringify(missed));
   return total;
 }

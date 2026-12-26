@@ -30,3 +30,10 @@ it("leaves alone a brand the owner wants by name, and one tried lately", async (
   await db.brand.update({ where: { id }, data: { logoTriedAt: new Date(Date.now() - 40 * 864e5) } });
   expect(await collectMissingLogos(5000)).toEqual({ tried: 1, found: 1 });
 });
+it("says in the log which brands it found nothing for, and why", async () => {
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  vi.stubGlobal("fetch", async () => new Response("no", { status: 403 }));
+  expect(await collectMissingLogos(5000)).toEqual({ tried: 1, found: 0 });
+  expect(log).toHaveBeenCalledWith("Logos: 0 of 1 found.", JSON.stringify({ away: ["North Ridge"], other: [], none: [] }));
+  log.mockRestore();
+});
