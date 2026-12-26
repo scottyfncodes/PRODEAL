@@ -61,7 +61,7 @@ export default async function Product({ params }: PageProps<"/p/[slug]">) {
     <div className="wrap page pdp-page has-buybar">
       <div className="pdp">
         <Gallery count={p.images.length}>
-          {(p.images.length ? p.images : [null]).map((image, i) => <li key={i}><Plate image={image} sizes="(min-width: 900px) 680px, 100vw" eager={i === 0} /></li>)}
+          {(p.images.length ? p.images : [null]).map((image, i) => <li key={i} data-color={colors.find((c) => image?.alt.endsWith(` in ${c}`))}><Plate image={image} sizes="(min-width: 900px) 680px, 100vw" eager={i === 0} /></li>)}
         </Gallery>
         <div className="pdp-copy">
           <div className="pdp-title">

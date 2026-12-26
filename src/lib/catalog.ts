@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { quote, type PriceState, type Quote } from "./pricing";
+import { photoOf } from "./text";
 
 /**
  * Reads the catalog and prices it. Customers only ever receive the shapes
@@ -19,6 +20,9 @@ const cardInclude = {
   images: { orderBy: { sort: "asc" }, take: 2, select: { url: true, alt: true } },
   variants: { orderBy: { sort: "asc" }, select: { size: true, color: true, availability: true } },
 } satisfies Prisma.ProductInclude;
+
+/** Every photo, for the places that show one color of a product. */
+const allImages = { ...cardInclude, images: { orderBy: { sort: "asc" }, select: { url: true, alt: true } } } satisfies Prisma.ProductInclude;
 
 type Priceable = Prisma.ProductGetPayload<{ include: typeof pricingInclude }>;
 type CardRow = Prisma.ProductGetPayload<{ include: typeof cardInclude }>;
@@ -237,7 +241,7 @@ export interface ProductView extends Card {
 export async function productView(slug: string): Promise<ProductView | null> {
   const p = await db.product.findFirst({
     where: { AND: [onSale, { slug }] },
-    include: { ...cardInclude, images: { orderBy: { sort: "asc" }, select: { url: true, alt: true } } },
+    include: allImages,
   });
   if (!p) return null;
   return {
@@ -318,9 +322,10 @@ export async function collections(now = new Date()) {
 // -------------------------------------------------- the person's own bag
 
 export async function cartOf(userId: string) {
-  const rows = await db.cartItem.findMany({ where: { userId }, include: { product: { include: cardInclude } }, orderBy: { createdAt: "asc" } });
+  const rows = await db.cartItem.findMany({ where: { userId }, include: { product: { include: allImages } }, orderBy: { createdAt: "asc" } });
   return rows.map((r) => {
-    const card = toCard(r.product, priceOf(r.product));
+    // The bag, and the order made from it, show the color that was picked.
+    const card = { ...toCard(r.product, priceOf(r.product)), image: photoOf(r.product.images, r.color) };
     const variant = r.product.variants.find((v) => v.size === r.size && v.color === r.color);
     const gone = r.product.status !== "ACTIVE" || r.product.brand.hidden || !card.available || variant?.availability === "UNAVAILABLE";
     return { id: r.id, size: r.size, color: r.color, quantity: r.quantity, card, gone };

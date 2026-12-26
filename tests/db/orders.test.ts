@@ -30,6 +30,14 @@ describe("placing an order", () => {
     await db.product.update({ where: { id: w.coat.id }, data: { name: "Renamed", msrpCents: 99900 } });
     expect((await read(n)).items[0]).toMatchObject({ name: "Coat", msrpCents: 20000 });
   });
+  it("shows the color that was picked, in the cart and on the order", async () => {
+    await db.productImage.createMany({ data: ["Red", "Dark Red"].map((c, sort) => ({ productId: w.coat.id, url: `https://brand.test/${sort}`, alt: `Coat in ${c}`, sort })) });
+    await db.variant.createMany({ data: ["Dark Red", "Green"].map((color) => ({ productId: w.coat.id, size: "M", color })) });
+    await db.cartItem.createMany({ data: ["Dark Red", "Green"].map((color, i) => ({ userId: w.walt.id, productId: w.coat.id, size: "M", color, quantity: 1, createdAt: new Date(i) })) });
+    // Green has no photo of its own, so the first one stands in.
+    expect((await cartOf(w.walt.id)).map((l) => l.card.image?.url)).toEqual(["https://brand.test/1", "https://brand.test/0"]);
+    expect((await read(await placeOrder(w.walt.id, KEY, ""))).items.map((i) => i.imageUrl)).toEqual(["https://brand.test/1", "https://brand.test/0"]);
+  });
   it("makes one order however many times it's tapped", async () => {
     await fill();
     const numbers = await Promise.all([1, 2, 3].map(() => placeOrder(w.walt.id, KEY, "").catch(() => null)));
