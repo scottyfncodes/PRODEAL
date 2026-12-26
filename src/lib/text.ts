@@ -22,6 +22,11 @@ export function brandKey(name: string): string {
   return (kept.length ? kept : base).join("");
 }
 
+/** The photo of one color: photos are described as "Raze Jacket in Black". The first photo stands in when none is. */
+export function photoOf<T extends { alt: string }>(images: T[], color: string): T | null {
+  return (color && images.find((i) => i.alt.endsWith(` in ${color}`))) || images[0] || null;
+}
+
 /** Only web links are ever stored or rendered as links. */
 export function safeUrl(input: string): string | null {
   const text = input.trim();

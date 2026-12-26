@@ -182,7 +182,7 @@ export async function saveProduct(id: string | null, _: FormState, form: FormDat
     await db.$transaction(async (tx) => {
       const brand = await brandNamed(tx, brandName);
       const categories = await tx.category.findMany({ where: { id: { in: texts(form, "category") } } });
-      const before = id ? await tx.product.findUniqueOrThrow({ where: { id }, include: { variants: true, offers: true } }) : null;
+      const before = id ? await tx.product.findUniqueOrThrow({ where: { id }, include: { variants: true, offers: true, images: true } }) : null;
       const now = new Date();
       // "Checked" dates move only when a confirmed price is new or different, or the owner says they looked again.
       const checkedAt = (o: (typeof offers)[number]) => {
@@ -217,8 +217,9 @@ export async function saveProduct(id: string | null, _: FormState, form: FormDat
       await tx.productCategory.createMany({ data: categories.map((c) => ({ productId, categoryId: c.id })) });
       await tx.productOffer.deleteMany({ where: { productId } });
       await tx.productOffer.createMany({ data: offers.filter((o) => o.priceCents !== null || o.bps !== null || o.excluded).map((o) => ({ ...o, productId, lastVerifiedAt: checkedAt(o) })) });
+      const alts = new Map(before?.images.map((i) => [i.url, i.alt]));
       await tx.productImage.deleteMany({ where: { productId } });
-      await tx.productImage.createMany({ data: images.map((url, sort) => ({ productId, url, alt: `${brand.name} ${name}`, sort })) });
+      await tx.productImage.createMany({ data: images.map((url, sort) => ({ productId, url, alt: alts.get(url) || `${brand.name} ${name}`, sort })) });
 
       const shelves = texts(form, "collection");
       await tx.collectionProduct.deleteMany({ where: { productId, collectionId: { notIn: shelves } } });

@@ -24,6 +24,12 @@ export function ProductOptions({ productId, name, sizes, colors, variants, avail
     return () => clearTimeout(t);
   }, [state]);
 
+  // The gallery sits beside this form, not inside it. Without a photo of that color it stays where it is.
+  const showPhoto = (c: string) => {
+    const photo = document.querySelector<HTMLElement>(`.gallery [data-color="${CSS.escape(c)}"]`);
+    photo?.parentElement?.scrollTo({ left: photo.offsetLeft, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
+
   // A choice is offered when it exists with whatever is already chosen.
   const can = (s: string, c: string) => variants.some((v) => v.available && (!s || v.size === s) && (!c || v.color === c));
   const group = (legend: string, field: string, options: string[], value: string, set: (v: string) => void, ok: (v: string) => boolean) =>
@@ -40,7 +46,7 @@ export function ProductOptions({ productId, name, sizes, colors, variants, avail
     <form action={run} className="options">
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="quantity" value={quantity} />
-      {group("Color", "color", colors, color, (c) => { setColor(c); if (size && !can(size, c)) setSize(""); }, (c) => can("", c))}
+      {group("Color", "color", colors, color, (c) => { setColor(c); showPhoto(c); if (size && !can(size, c)) setSize(""); }, (c) => can("", c))}
       {group("Size", "size", sizes, size, setSize, (s) => can(s, color))}
       {available && (
         <div>
