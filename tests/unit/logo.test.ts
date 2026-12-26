@@ -33,6 +33,16 @@ describe("where a page keeps its logo", () => {
     const html = `<title>Big Parent</title><header><a href="/"><img src="/big-parent-logo.png"></a><img class="logo" src="/visa-logo.png"></header><img alt="North Ridge logo" src="/brands/nr.png">`;
     expect(logoLinks(html, "https://bigparent.test/brands/north-ridge", "North Ridge")).toEqual(["https://bigparent.test/brands/nr.png"]);
   });
+  it("isn't fooled by a badge kept at the brand's own address", () => {
+    const html = `<header><a href="/men"><img class="logo-row" src="https://north-ridge.test/north-ridge/pay/apple-pay.svg"></a></header><img alt="Trade group logo" src="https://north-ridge.test/cdn/ptc.png"><script>{"logo":"https://north-ridge.test/no-image.png"}</script>`;
+    expect(logoLinks(html, page, "North Ridge")).toEqual([]);
+  });
+  it("reads a tag without quotes, and a drawing kept on a sheet", () => {
+    const sheet = `<svg><symbol id="cart" viewBox="0 0 24 24"><path d="M1 1"/></symbol><symbol viewBox="0 0 200 40" id="mark"><path d="M0 0h90v40H0z"/></symbol></svg>`;
+    expect(logoLinks(`<a class=l href=/en/><svg viewBox="0 0 200 40"><path d="M9 9"/></svg></a>`, page, "North Ridge")[0]).toContain("M9 9");
+    expect(logoLinks(`${sheet}<a href="/"><svg><use xlink:href="#mark"/></svg></a>`, page, "North Ridge")[0]).toMatch(/^<svg xmlns=.*viewBox="0 0 200 40" width="1000" height="200"><path d="M0 0h90v40H0z"\/>/);
+    expect(logoLinks(`<a href="/"><svg><use xlink:href="/s.svg#mark"/></svg></a>`, page, "North Ridge")).toEqual([`${page}s.svg#mark`]);
+  });
   it("knows whose site it is", () => {
     expect(isTheirs("Gnarly Nutrition", "https://gognarly.test/", "")).toBe(true);
     expect(isTheirs("G3", "https://guidegear.test/", "<title>G3 Guide Gear</title>")).toBe(true);
@@ -57,6 +67,19 @@ describe("making it fit for paper", () => {
     expect((await at(white.logo, 0.65, 0.5))[3]).toBe(0);
     expect((await at(blue.logo, 0.2, 0.5))[2]).toBeGreaterThan(120);
   });
+  it("inks only the white that stands on nothing", async () => {
+    const both = (await forPaper((await toLogo(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect x="10" y="10" width="380" height="110" rx="30" fill="#123c8f"/><rect x="80" y="40" width="240" height="50" fill="#fff"/><rect x="60" y="150" width="280" height="40" fill="#fff"/></svg>`)))!))!.logo;
+    expect((await at(both, 0.5, 0.3))[0]).toBeGreaterThan(240);
+    expect((await at(both, 0.5, 0.9))[0]).toBeLessThan(60);
+  });
+  it("cuts away what's too faint to see", async () => {
+    const faint = (await forPaper((await toLogo(mark("#123", `<rect x="100" y="190" width="200" height="4" fill="#000" opacity="0.15"/>`)))!))!.logo;
+    expect(faint.width / faint.height).toBeCloseTo(2, 1);
+  });
+  it("leaves out a picture so small it would be a blur", async () => {
+    const small = sharp({ create: { width: 100, height: 100, channels: 4, background: "#0000" } }).composite([{ input: await sharp({ create: { width: 85, height: 26, channels: 3, background: "#123" } }).png().toBuffer() }]);
+    expect(await toLogo(await small.png().toBuffer())).toBeNull();
+  });
   it("keeps white lettering on a colored block white, and notices the block", async () => {
     const block = (await forPaper((await toLogo(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150"><rect width="300" height="150" fill="#b11"/><rect x="60" y="50" width="180" height="50" fill="#fff"/></svg>`)))!))!;
     expect(block.boxed).toBe(true);
@@ -65,6 +88,13 @@ describe("making it fit for paper", () => {
 });
 
 describe("finding one", () => {
+  it("cuts the logo out of a sheet of drawings", async () => {
+    serve({
+      "https://north-ridge.test/": () => new Response(`North Ridge <a href="/"><svg><use xlink:href="/s.svg#mark"/></svg></a>`),
+      "https://north-ridge.test/s.svg#mark": () => new Response(`<svg><symbol id="mark" viewBox="0 0 200 100"><path fill="#123" d="M0 0h90v100H0zM110 0h90v100h-90z"/></symbol></svg>`),
+    });
+    expect(await findLogo("https://north-ridge.test", "North Ridge")).toMatchObject({ width: 800, height: 400 });
+  });
   it("tries the next when one is missing, and never follows a link inside", async () => {
     const asked = serve({
       "https://north-ridge.test/": () => new Response(`<title>North Ridge</title><a href="/"><img src="https://localhost/x"><img src="/away"><img src="/gone.png"><img src="/logo.svg"></a>`),

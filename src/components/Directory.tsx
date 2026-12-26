@@ -49,7 +49,8 @@ export function Directory({ brands, categories }: { brands: DirectoryBrand[]; ca
               <Logo name={b.name} url={b.logoUrl} eager={i < 8} />
               <div className="card-copy">
                 <div>
-                  <Link href={`/brands/${b.slug}`} className="card-link"><span className="sr">{b.name}, </span>{b.deal}</Link>
+                  <Link href={`/brands/${b.slug}`} className="card-link">{b.name}</Link>
+                  <p className="card-deal">{b.deal}</p>
                   {b.categories.length > 0 && <p>{b.categories.slice(0, 2).map((s) => names.get(s)).join(", ")}</p>}
                 </div>
                 <FavoriteButton id={b.id} name={b.name} on={b.favorite} />

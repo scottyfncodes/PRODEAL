@@ -162,14 +162,15 @@ main:has(.finder:last-child) + .foot { border-top: 0; margin-top: 0; }
 /* Every plate is one shape, so a logo and a name set in type sit together as one set. */
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 14px; }
 .card { position: relative; display: grid; align-content: start; }
-.plate { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; padding: 12% 13%; background: var(--stone); color: var(--pine); overflow: hidden; container-type: inline-size; }
+.plate { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; aspect-ratio: 4 / 3; padding: 12% 13%; background: var(--stone); color: var(--pine); overflow: hidden; container-type: inline-size; }
 .plate img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
 .plate .set { font: 480 21cqi/1.04 var(--display); letter-spacing: -0.005em; text-align: center; text-wrap: balance; overflow-wrap: anywhere; hyphens: manual; }
 .card .save { position: relative; z-index: 2; margin: 0 -12px 0 0; }
 .card .save span, .mast .save span { background: none; }
 .card-copy { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: start; padding-top: 2px; font-size: 14px; line-height: 1.4; color: var(--muted); }
 .card-copy > div { padding-top: 8px; }
-.card-link { font-size: 17px; font-weight: 620; color: var(--pine); }
+.card-link { font-size: 17px; font-weight: 620; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
+.card-deal { font-size: 15px; font-weight: 580; color: var(--pine); }
 @media (hover: hover) { .card:hover .card-link { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; } }
 .card-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
 .card-link:focus-visible { outline: none; }
