@@ -18,6 +18,7 @@ const paths = {
   text: "M3.5 4.5h17v12H12l-5 4v-4H3.5v-12Zm4.5 4.3h8m-8 3.4h5",
   mail: "M3 5.5h18v13H3v-13Zm0 .6 9 7.2 9-7.2",
   out: "M13.5 4H20v6.5M20 4l-9.5 9.5M17 14v6H4V7h6",
+  back: "M20 12H4m6-6-6 6 6 6",
   plus: "M12 5v14M5 12h14",
 } as const;
 

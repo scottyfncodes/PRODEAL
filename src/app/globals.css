@@ -233,7 +233,10 @@ main:has(.finder:last-child) + .foot { border-top: 0; margin-top: 0; }
 .find-it .link { color: var(--pine); font-weight: 560; }
 
 .pair { display: flex; flex-wrap: wrap; gap: 10px; }
+.crumb { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: -12px; color: var(--pine); font-size: 15px; font-weight: 520; }
+.crumb svg { margin-left: -3px; }
 .brand-page { display: grid; gap: 26px; }
+.brand-page .crumb { justify-self: start; margin-bottom: -14px; }
 .mast { position: relative; }
 .mast .plate { aspect-ratio: 3 / 2; }
 .mast .save { position: absolute; top: 6px; right: 6px; width: 52px; height: 52px; }
@@ -246,6 +249,7 @@ main:has(.finder:last-child) + .foot { border-top: 0; margin-top: 0; }
 .terms { border-top: 1px solid var(--rule); }
 .terms div { padding-block: 14px; border-bottom: 1px solid var(--rule); display: grid; gap: 3px; }
 .terms dt { font-weight: 560; }
+.terms dt .small { font-weight: 400; margin-left: 6px; }
 .terms dd { white-space: pre-line; max-width: 58ch; }
 .estimate { display: grid; gap: 4px; padding-block: 16px; border-block: 1px solid var(--rule); }
 .estimate .now { font-size: 30px; }
@@ -341,7 +345,8 @@ main:has(.finder:last-child) + .foot { border-top: 0; margin-top: 0; }
   .filters { overflow: visible; margin-inline: 0; padding-inline: 0; }
   .two { width: auto; }
   .kinds > div { flex-wrap: wrap; width: auto; padding: 0; gap: 0 26px; }
-  .brand-page { grid-template-columns: 7fr 6fr; gap: 72px; align-items: center; }
+  .brand-page { grid-template-columns: 7fr 6fr; gap: 26px 72px; align-items: center; }
+  .brand-page .crumb { grid-column: 1 / -1; margin-bottom: 0; }
   .mast .plate { aspect-ratio: 4 / 3; }
 
   .lead .wrap { min-height: min(74vh, 700px); align-items: center; }

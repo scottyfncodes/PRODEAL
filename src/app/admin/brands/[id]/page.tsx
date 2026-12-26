@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Back } from "@/components/Back";
 import { BrandForm } from "@/components/admin/BrandForm";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -16,7 +17,7 @@ export default async function EditBrand({ params, searchParams }: PageProps<"/ad
   if (brand === null) notFound();
   return (
     <>
-      <Link className="crumb" href="/admin/brands">Brands</Link>
+      <Back to="/admin/brands" label="Back to brands" />
       <h1>{brand?.name ?? "Add a brand"}</h1>
       {(await searchParams).saved === "1" && <p className="notice good added" role="status">Added. <Link className="link" href="/admin/brands/new">Add another</Link></p>}
       <BrandForm brand={brand} key={brand?.id ?? "new"} />

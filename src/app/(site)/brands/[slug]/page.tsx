@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ProDealSite } from "@/components/admin/ProDealSite";
+import { Back } from "@/components/Back";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { Icon } from "@/components/icons";
 import { Logo } from "@/components/Logo";
 import { requireUser } from "@/lib/auth";
-import { favoriteIds, listedBrand } from "@/lib/brands";
+import { favoriteIds, listedBrand, proDealSite } from "@/lib/brands";
 import { categoryNames } from "@/lib/categories";
 import { offText } from "@/lib/pricing";
 import { day, hostOf } from "@/lib/text";
@@ -19,9 +21,12 @@ export default async function BrandPage({ params }: PageProps<"/brands/[slug]">)
   const me = await requireUser();
   const brand = await listedBrand((await params).slug);
   if (!brand) notFound();
-  const favorite = (await favoriteIds(me.id)).includes(brand.id), kinds = categoryNames(brand.categories), host = hostOf(brand.websiteUrl ?? "");
+  const admin = me.role === "ADMIN";
+  const [favorites, site] = await Promise.all([favoriteIds(me.id), admin ? proDealSite(brand.id) : null]);
+  const favorite = favorites.includes(brand.id), kinds = categoryNames(brand.categories), host = hostOf(brand.websiteUrl ?? "");
   return (
     <div className="wrap page brand-page">
+      <Back to="/" label="Back to brands" />
       <div className="mast"><Logo name={brand.name} url={brand.logoUrl} eager /><FavoriteButton id={brand.id} name={brand.name} on={favorite} /></div>
       <div className="brand-copy">
         <div className="page-head">
@@ -37,8 +42,9 @@ export default async function BrandPage({ params }: PageProps<"/brands/[slug]">)
           {brand.websiteUrl && <a className="btn" href={brand.websiteUrl} target="_blank" rel="noopener noreferrer">{host.length > 24 ? "Visit their website" : `Browse ${host}`}<Icon name="out" size={17} /></a>}
           <Link className={brand.websiteUrl ? "btn quiet" : "btn"} href={`/request?brand=${brand.slug}`}>Request gear</Link>
         </div>
-        {(brand.exclusions || brand.restrictions) && (
+        {(admin || brand.exclusions || brand.restrictions) && (
           <dl className="terms">
+            {admin && <div><dt>Pro deal site <span className="muted small">Only you see this</span></dt><dd>{site ? <ProDealSite program={site} /> : <Link className="link" href={`/admin/brands/${brand.id}`}>Choose one</Link>}</dd></div>}
             {brand.exclusions && <div><dt>Not included</dt><dd>{brand.exclusions}</dd></div>}
             {brand.restrictions && <div><dt>Good to know</dt><dd>{brand.restrictions}</dd></div>}
           </dl>

@@ -8,7 +8,6 @@
 .side { display: none; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
 .head .btn { flex: none; }
-.crumb { display: inline-flex; align-items: center; min-height: 44px; margin-top: -12px; color: var(--muted); font-size: 15px; }
 .rows { border-top: 1px solid var(--rule); }
 .rows > li { border-bottom: 1px solid var(--rule); }
 .row { display: grid; gap: 2px 14px; padding-block: 14px; min-height: 60px; align-content: center; }

@@ -19,7 +19,7 @@ await db.$executeRawUnsafe(`TRUNCATE "User", "Program", "Brand", "Media", "GearR
 const adminLink = execFileSync("npx", ["tsx", "scripts/admin-invite.mts", "owner@example.test", "Olive Owner"], { env }).toString().trim();
 
 // Made-up brands from two made-up programs, as they are before the owner has checked any.
-const [club, staff] = await Promise.all(["Pine Pro Club", "Staff Shop"].map((name) => db.program.create({ data: { name, notes: "Five of any one item a year." } })));
+const [club, staff] = await Promise.all(["Pine Pro Club", "Staff Shop"].map((name) => db.program.create({ data: { name, websiteUrl: `https://${name.toLowerCase().replaceAll(" ", "-")}.example/`, notes: "Five of any one item a year." } })));
 const NAMES = [["North Ridge", ["apparel", "hiking"], 4000], ["Alder & Oak", ["camping", "hiking"], 5000, ["tents", "sleeping bags", "backpacks"]], ["Halyard", ["water"], 3000], ["Cairn", ["footwear", "hiking"], 4000, ["hiking boots", "trail running shoes"]], ["Tamarack Outfitting Supply", ["camping", "hiking"], null], ["Sola", ["apparel"], 2500], ["Fjordheim", ["snow", "apparel"], 4500], ["Bivvy", ["camping"], null], ["Kestrel Optics", ["hunting"], 3500], ["Longspoke", ["cycling"], 3000], ["Basecamp Provisions", ["camping", "travel"], 4000], ["Zephyr", ["travel"], 2000]];
 for (const [i, [name, categories, minBps, keywords]] of NAMES.entries()) {
   const slug = name.toLowerCase().replace(/[^a-z]+/g, "-");
@@ -190,7 +190,26 @@ try {
   await button(w, "Favorites").click();
   await walt.sees("1 of 9 brands", "favorites are kept");
   await walt.shot("favorites");
+  await walt.go("/");
+  const top = (p) => p.evaluate(() => Math.round(window.scrollY)), back = (p) => p.getByRole("link", { name: "Back to brands" });
+  const returns = async (what, p, rows, meanwhile) => {
+    await p.waitForLoadState("networkidle"); await rows.last().scrollIntoViewIfNeeded(); await p.waitForTimeout(150);
+    const left = await top(p); await rows.last().click(); await back(p).waitFor(); await meanwhile?.();
+    await back(p).click(); await rows.last().waitFor(); await p.waitForTimeout(500);
+    ok(what, left > 100 && Math.abs((await top(p)) - left) < 3, `${left} became ${await top(p)}`);
+  };
+  await returns("the back button lands where he had scrolled to", w, w.locator(".card-link"));
+  await returns("even after keeping a favorite", w, w.locator(".card-link"), async () => { const heart = w.locator(".mast .save"); await heart.click(); await w.waitForTimeout(400); await heart.click(); await w.waitForTimeout(400); });
+  await returns("or loading the page again", w, w.locator(".card-link"), () => w.reload({ waitUntil: "networkidle" }));
+  await walt.go("/brands/north-ridge"); await w.evaluate(() => sessionStorage.clear()); await back(w).click(); await w.waitForURL(`${BASE}/`);
+  ok("opened from a link, it leads to the directory", (await top(w)) === 0);
   await walt.go("/brands/north-ridge");
+  ok("he isn't told which pro deal site it's on", !/Pro deal site|Pine Pro|Staff Shop|staff-shop/.test(await w.content()));
+  await owner.go("/brands/north-ridge");
+  ok("the owner is, with a way there", (await o.getByRole("link", { name: "Staff Shop" }).getAttribute("href")) === "https://staff-shop.example/");
+  await owner.shot("brand-in-directory", true); await owner.fits("a brand's page for the owner");
+  await owner.go("/admin/brands"); await button(o, "Live 9").click(); await returns("the owner's list keeps its place too", o, o.locator(".rows .row"));
+  ok("and its tab", new URL(o.url()).searchParams.get("tab") === "live");
   ok("the brand's own site is one tap away", (await w.getByRole("link", { name: "Browse north-ridge.example" }).getAttribute("href")) === "https://north-ridge.example/");
   await walt.sees("Sale items and new releases."); await walt.sees("Two of each item a year.");
   await walt.shot("brand", true); await walt.fits("a brand's page");
@@ -234,6 +253,7 @@ try {
   const words = await body(text);
   ok("and already written", ["North Ridge Ridgeline Rain Shell", "Size Large, Moss, Qty 1", "$280.00", "https://shop.north-ridge.example/p/ridgeline-rain-shell", "Black if there's no moss.", `${BASE}/admin/requests/1`].every((x) => words.includes(x)), words);
   ok("the email says the same", (await body(w.getByRole("link", { name: "Email", exact: true }))) === words);
+  ok("his request never names a pro deal site", !/Pro deal site|Pine Pro|Staff Shop|staff-shop/.test((await w.content()) + words));
   await walt.shot("sent"); await walt.shot("sent-full", true); await walt.fits("a request");
   await walt.go(`/request?text=${encodeURIComponent("Look at this https://elsewhere.example/p/old-camp-stove")}&title=Old%20Camp%20Stove`);
   ok("a page shared from the phone is filled in", (await w.getByLabel("Product name").inputValue()) === "Old Camp Stove" && (await w.getByLabel("Link to the product").inputValue()).includes("elsewhere.example"));
@@ -249,9 +269,11 @@ try {
   await o.getByRole("link", { name: /2 gear requests need you/ }).click();
   await owner.sees("2 need you");
   ok("and on the tab", (await o.locator(".tabs .count").innerText()).includes("2"));
+  ok("each says which pro deal site it's on", (await o.locator(".request-row", { hasText: "Ridgeline" }).innerText()).includes("Staff Shop"));
   await owner.shot("dashboard"); await owner.fits("the dashboard with requests");
   await o.getByRole("link", { name: /Ridgeline Rain Shell/ }).click();
   await o.waitForURL(/admin\/requests\/1/);
+  ok("and so does the request, with a way there", (await o.locator(".specs").getByRole("link", { name: "Staff Shop" }).getAttribute("href")) === "https://staff-shop.example/");
   ok("nobody is asked who it's allowed to be for", (await o.locator("input[name=eligible]").count()) === 0 && !/family|allowed/i.test(await o.locator("main").innerText()));
   await o.getByLabel("Price", { exact: true }).fill("168"); await o.getByLabel("Shipping").fill("9.50"); await o.getByLabel("Tax").fill("12.25");
   await owner.shot("quote", true); await owner.fits("the quote form");
