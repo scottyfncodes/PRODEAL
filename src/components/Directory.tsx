@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useDeferredValue, useState } from "react";
+import { plural } from "@/lib/text";
 import { FavoriteButton } from "./FavoriteButton";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
@@ -41,7 +42,7 @@ export function Directory({ brands, categories }: { brands: DirectoryBrand[]; ca
         <button type="button" className="chip" aria-pressed={saved} onClick={() => keep({ saved: !saved })}><Icon name="heart" size={16} />Favorites</button>
         {categories.map((c) => <button type="button" className="chip" key={c.slug} aria-pressed={category === c.slug} onClick={() => keep({ category: category === c.slug ? "" : c.slug })}>{c.name}</button>)}
       </div>
-      <p className="muted small tally" role="status">{narrowed ? `${hits.length} of ${brands.length} brands` : `${brands.length} ${brands.length === 1 ? "brand" : "brands"}, each one checked by hand`}</p>
+      <p className="muted small tally" role="status">{narrowed ? `${hits.length} of ${brands.length} brands` : plural(brands.length, "brand")}</p>
       {hits.length > 0 ? (
         <ul className="grid" role="list">
           {hits.map((b, i) => (
