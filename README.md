@@ -36,7 +36,7 @@ npm run build && npm run e2e            # both people, a whole order, in a brows
 - **Estimated** is anything worked out from a brand-wide or program-wide rate. It always says so.
 - The lowest confirmed price wins. With none, the lowest estimate.
 - Exclusions, expiry dates and switched-off programs are dropped first.
-- A program whose rules haven't been read (`UNREVIEWED`) can only ever estimate. One that is for the member alone (`MEMBER_ONLY`) is never offered.
+- A program whose rules haven't been read (`UNREVIEWED`) can only ever estimate, and one for the member alone (`MEMBER_ONLY`) is never offered. The owner says how each item will be bought, and until every program used is marked `ALLOWED` the order can't ask for payment or be marked as ordered (`assertMayBuy` in `src/lib/orders.ts`).
 - Prices are frozen onto an order when it is placed.
 
 Money is whole cents; discounts are basis points.

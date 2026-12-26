@@ -167,6 +167,17 @@ try {
   await o.getByLabel("Shipping").fill("9.95"); await o.getByLabel("Tax").fill("8.12");
   await owner.sees("$179.07", "live total: 113 + 48 + 9.95 + 8.12 = 179.07");
   await owner.shot("confirm"); await owner.fits("confirming an order");
+  await db.discountSource.updateMany({ data: { recipientPolicy: "UNREVIEWED", restrictions: "Friends and family rules not checked." } });
+  await o.getByRole("button", { name: "Confirm and ask for payment" }).click();
+  await owner.sees("rules on buying for someone else first", "no payment is asked for while a program's rules are unread");
+  await owner.go("/admin/orders/1");
+  await owner.sees("You can’t buy this yet"); await owner.sees("Friends and family rules not checked.");
+  await owner.shot("blocked"); await owner.fits("an order its program doesn't allow yet");
+  await db.discountSource.updateMany({ data: { recipientPolicy: "ALLOWED", restrictions: null } });
+  await owner.go("/admin/orders/1");
+  await o.getByLabel("Price each").nth(1).fill("24");
+  await o.getByLabel("Your cost").first().fill("113"); await o.getByLabel("Your cost").nth(1).fill("24");
+  await o.getByLabel("Shipping").fill("9.95"); await o.getByLabel("Tax").fill("8.12");
   await o.getByRole("button", { name: "Confirm and ask for payment" }).click();
   await o.getByRole("heading", { name: "Payment" }).waitFor();
   ok("confirming asks for payment", true);

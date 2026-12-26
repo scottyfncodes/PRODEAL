@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addNote, confirmOrderAction, deletePayment, recordPaymentAction, saveCosts, setStatusAction } from "@/app/actions/admin";
+import { BuyWith } from "@/components/admin/BuyWith";
 import { OrderEditor } from "@/components/admin/OrderEditor";
 import { ActionForm, Submit } from "@/components/forms";
 import { Plate } from "@/components/Photo";
@@ -26,12 +27,21 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
   if (!Number.isSafeInteger(number) || number < 1 || number > 2_147_483_647) notFound();
   const o = await db.order.findUnique({ where: { number }, include: orderInclude });
   if (!o) notFound();
-  const sources = await db.discountSource.findMany({ where: { name: { in: o.items.flatMap((i) => i.sourceName ?? []) }, recipientPolicy: "UNREVIEWED" }, select: { id: true, name: true } });
+  const programs = await db.discountSource.findMany({ select: { id: true, name: true, recipientPolicy: true, restrictions: true }, orderBy: { name: "asc" } });
+  const used = new Set(o.items.flatMap((i) => (i.removed ? [] : i.buyWith ?? [])));
+  const limited = programs.filter((p) => used.has(p.id) && p.recipientPolicy !== "ALLOWED");
   const t = orderTotals(o), paid = o.payments.reduce((n, p) => n + p.cents, 0), due = Math.max(0, (o.confirmedTotal ?? 0) - paid);
   const editable = ["REQUESTED", "CONFIRMED", "AWAITING_PAYMENT"].includes(o.status);
   const settled = !editable && o.status !== "CANCELED";
   const l = ledger([{ items: o.items.map((i) => ({ ...i, isSample: false })) }]);
   const status = setStatusAction.bind(null, number);
+
+  const rules = limited.length > 0 && (
+    <div className="notice">
+      <p><strong>You can&rsquo;t buy this yet</strong></p>
+      {limited.map((p) => <p key={p.id}>{p.recipientPolicy === "MEMBER_ONLY" ? <><Link className="link" href={`/admin/sources/${p.id}`}>{p.name}</Link> is only for your own use. Choose another way to buy these items.</> : <>Read <Link className="link" href={`/admin/sources/${p.id}`}>{p.name}</Link>&rsquo;s rules on buying for someone else, then say what they allow.</>}{p.restrictions && <><br /><span className="muted small">{p.restrictions}</span></>}</p>)}
+    </div>
+  );
 
   const payment = o.confirmedTotal !== null && o.status !== "CANCELED" && (
     <section className="block" key="payment">
@@ -62,16 +72,17 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
       {editable && (
         <section className="block">
           {o.status === "AWAITING_PAYMENT" ? null : <h2>{o.status === "REQUESTED" ? "Check and confirm" : "Prices"}</h2>}
-          {sources.length > 0 && <p className="notice">Before you buy for someone else, check that {sources.map((s, i) => <span key={s.id}>{i > 0 && " and "}<Link className="link" href={`/admin/sources/${s.id}`}>{s.name}</Link></span>)} allows it.</p>}
+          {rules}
           {o.status === "AWAITING_PAYMENT" ? (
-            <details className="fold"><summary>Change prices or the total<small>{moneyExact(o.confirmedTotal ?? 0)}</small></summary><div><OrderEditor order={o} action={confirmOrderAction.bind(null, number)} /></div></details>
-          ) : <OrderEditor order={o} action={confirmOrderAction.bind(null, number)} />}
+            <details className="fold"><summary>Change prices or the total<small>{moneyExact(o.confirmedTotal ?? 0)}</small></summary><div><OrderEditor order={o} programs={programs} action={confirmOrderAction.bind(null, number)} /></div></details>
+          ) : <OrderEditor order={o} programs={programs} action={confirmOrderAction.bind(null, number)} />}
         </section>
       )}
       {o.status === "AWAITING_PAYMENT" && payment}
 
       {o.status === "PAYMENT_RECEIVED" && (
         <section className="block"><h2>Place it with the brand</h2><p>Buy the items below through your own account, then mark it ordered.</p>
+          {rules}
           <ActionForm action={status} submit="Mark ordered"><input type="hidden" name="status" value="ORDERED" /><Notify /></ActionForm>
         </section>
       )}
@@ -90,7 +101,7 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
       {!editable && (
         <section className="block">
           <h2>Items</h2>
-          <ActionForm action={saveCosts.bind(null, number)} submit="Save costs" buttonClass="btn quiet small" key={o.items.map((i) => i.costCents).join()}>
+          <ActionForm action={saveCosts.bind(null, number)} submit="Save items" buttonClass="btn quiet small" key={o.items.map((i) => `${i.costCents} ${i.buyWith}`).join()}>
             <div className="lines">
               {o.items.map((i) => (
                 <div className={`item-edit ${i.removed ? "removed" : ""}`} key={i.id}>
@@ -99,6 +110,7 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
                       <p className="num">{i.removed ? "Not supplied" : `${moneyExact((i.finalCents ?? 0) * i.quantity)}${i.sourceName ? `, quoted from ${i.sourceName}` : ""}`}</p>
                       {i.sourceUrl && <a className="link" href={i.sourceUrl} target="_blank" rel="noopener noreferrer">{hostOf(i.sourceUrl)}</a>}</div></div>
                   {!i.removed && <label className="field cost"><span>What each one cost you</span><input name={`cost:${i.id}`} type="text" inputMode="decimal" defaultValue={moneyInput(i.costCents)} /></label>}
+                  {!i.removed && o.status === "PAYMENT_RECEIVED" && <BuyWith id={i.id} value={i.buyWith} programs={programs} />}
                 </div>
               ))}
             </div>

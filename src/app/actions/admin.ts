@@ -85,7 +85,7 @@ export async function confirmOrderAction(number: number, _: FormState, form: For
     const items = texts(form, "item").map((id) => {
       const quantity = wholeNumber(form, `quantity:${id}`, 1, 99);
       if (!quantity) throw new Problem("Quantities have to be whole numbers from 1 to 99.");
-      return { id, quantity, removed: checked(form, `removed:${id}`), finalCents: price(form, `price:${id}`, "Price"), costCents: price(form, `cost:${id}`, "Your cost") };
+      return { id, buyWith: text(form, `buy:${id}`, 40) || null, quantity, removed: checked(form, `removed:${id}`), finalCents: price(form, `price:${id}`, "Price"), costCents: price(form, `cost:${id}`, "Your cost") };
     });
     const requestPayment = text(form, "then", 10) === "pay";
     await confirmOrder(number, { items, requestPayment, shippingCents: price(form, "shipping", "Shipping") ?? 0, taxCents: price(form, "tax", "Tax") ?? 0, message: text(form, "message", 1000) });
@@ -98,8 +98,8 @@ export async function confirmOrderAction(number: number, _: FormState, form: For
 export async function saveCosts(number: number, _: FormState, form: FormData): Promise<FormState> {
   return run(async () => {
     const order = await db.order.findUniqueOrThrow({ where: { number }, select: { items: { select: { id: true } } } });
-    await db.$transaction(order.items.map(({ id }) => db.orderItem.update({ where: { id }, data: { costCents: price(form, `cost:${id}`, "Your cost") } })));
-    return "Costs saved.";
+    await db.$transaction(order.items.map(({ id }) => db.orderItem.update({ where: { id }, data: { costCents: price(form, `cost:${id}`, "Your cost"), ...(form.has(`buy:${id}`) ? { buyWith: text(form, `buy:${id}`, 40) || null } : {}) } })));
+    return "Saved.";
   });
 }
 

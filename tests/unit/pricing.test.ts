@@ -38,7 +38,7 @@ describe("choosing between programs", () => {
   });
   it("lets a price set by hand beat everything until it lapses", () => {
     const offers = { productOffers: [item(source("a"), { priceCents: 9000 })] };
-    expect(q({ ...offers, overrideCents: 9500, overrideUntil: FUTURE })).toMatchObject({ cents: 9500, state: "CONFIRMED", sourceName: "Your price" });
+    expect(q({ ...offers, overrideCents: 9500, overrideUntil: FUTURE })).toMatchObject({ cents: 9500, state: "CONFIRMED", sourceName: "Your price", sourceId: null });
     expect(q({ ...offers, overrideCents: 9500, overrideUntil: PAST })).toMatchObject({ cents: 9000, sourceName: "a" });
   });
 });
