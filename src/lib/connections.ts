@@ -66,8 +66,8 @@ export const PROVIDERS: Provider[] = [
     siteUrl: "https://www.thenorthfacepro.com/", hosts: ["thenorthfacepro.com"],
     whyNotLive: "Its pro program offers members no feed or export, and its store refuses automated readers.",
     rules: [
-      { text: "The pro program is for personal use only. It doesn’t allow purchases for family, friends or spouses, or gifts to anyone.", url: "https://thenorthfacepro.com/docs/IPA_Pro%20Terms%20%20Conditions.pdf", page: "Pro terms" },
-      { text: "Orders are watched for abuse, which can end your membership.", url: "https://thenorthfacepro.com/docs/IPA_Pro%20Terms%20%20Conditions.pdf", page: "Pro terms" },
+      { text: "If you buy through its pro program, that’s for personal use only. It doesn’t allow purchases for family, friends or spouses, or gifts to anyone.", url: "https://thenorthfacepro.com/docs/IPA_Pro%20Terms%20%20Conditions.pdf", page: "Pro terms" },
+      { text: "Pro orders are watched for abuse, which can end a membership.", url: "https://thenorthfacepro.com/docs/IPA_Pro%20Terms%20%20Conditions.pdf", page: "Pro terms" },
     ],
   },
 ];

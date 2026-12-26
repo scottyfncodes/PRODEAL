@@ -29,6 +29,7 @@ export default async function Connection({ params }: PageProps<"/admin/connectio
   const { provider: p, source: s, brands, due } = found;
   const rules = (
     <section className="block"><h2>Its rules</h2>
+      {s?.restrictions && <p>{s.restrictions}</p>}
       <ul className="rules" role="list">{p.rules.map((r) => <li key={r.text}>{r.text} <a className="link" href={r.url} target="_blank" rel="noopener noreferrer">{r.page}</a></li>)}</ul>
       <p className="muted small list-note">Looked up {day(RULES_READ)}.{p.rules.some((r) => r.secondhand) && " Some of these pages can’t be read automatically, so they’re summed up from search results. Read them yourself before you rely on them."}</p>
       {s && <><h3>Why there&rsquo;s no live link</h3><p className="muted small">{p.whyNotLive}</p></>}
