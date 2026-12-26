@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useRef, type ReactNode } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { useFormStatus } from "react-dom";
 import type { FormState } from "@/lib/forms";
 
@@ -24,7 +25,14 @@ export function Result({ state }: { state: FormState }) {
 export function ActionForm({ action, children, submit, busy, className = "form", buttonClass, confirm, resetOnDone, footer }: {
   action: Action; children?: ReactNode; submit: ReactNode; busy?: string; className?: string; buttonClass?: string; confirm?: string; resetOnDone?: boolean; footer?: ReactNode;
 }) {
-  const [state, run, pending] = useActionState(action, {});
+  const [state, run, pending] = useActionState(async (before: FormState, data: FormData): Promise<FormState> => {
+    try {
+      return await action(before, data);
+    } catch (error) {
+      unstable_rethrow(error); // a redirect, on its way
+      return { error: "That didn’t go through. Check your signal and try again. Everything you typed is still here.", at: Date.now() };
+    }
+  }, {});
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (state.done && resetOnDone) form.current?.reset(); }, [state.at, state.done, resetOnDone]);
   return (

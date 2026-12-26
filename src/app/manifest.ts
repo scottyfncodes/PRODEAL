@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Premium gear. Insider prices. By HaveAnApp.",
     start_url: "/",
     scope: "/",
-    // Android shows PRODEAL in the share sheet. On iPhone a shortcut opens the same address.
-    share_target: { action: "/admin/add", method: "GET", params: { title: "title", text: "text", url: "url" } },
+    // Android shows PRODEAL in the share sheet: a product page shared to it becomes a request.
+    share_target: { action: "/request", method: "GET", params: { title: "title", text: "text", url: "url" } },
     display: "standalone",
     background_color: "#1d3a2f",
     theme_color: "#f5f1e8",

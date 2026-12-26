@@ -11,7 +11,7 @@ import { hashPassword, hashToken, verifyPassword } from "@/lib/secrets";
 const QUARTER_HOUR = 15 * 60 * 1000;
 const MIN_PASSWORD = 10;
 
-const passwordProblem = (p: string) => (p.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters.` : p.length > 200 ? "That's longer than a password can be." : null);
+const passwordProblem = (p: string) => (p.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters.` : p.length > 200 ? "That’s longer than a password can be." : null);
 
 /** Only a path on this site. "//elsewhere.com" and "/\elsewhere.com" are not. */
 const localPath = (next: string) => (/^\/(?![/\\])[\w\-/?=&%.+*]*$/.test(next) ? next : "/");
@@ -27,7 +27,7 @@ export async function signIn(_: FormState, form: FormData): Promise<FormState> {
 
   const user = await db.user.findUnique({ where: { email } });
   const right = await verifyPassword(password, user?.passwordHash ?? null);
-  if (!user || !right || user.disabledAt) return fail("That email and password don't match.");
+  if (!user || !right || user.disabledAt) return fail("That email and password don’t match.");
   await clearLimit(perPerson);
   await startSession(user.id);
   redirect(localPath(text(form, "next", 3000)));
@@ -65,7 +65,7 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
   const me = await requireUser();
   if (!(await allow(`password:${me.id}`, 8, QUARTER_HOUR))) return fail("Too many tries. Wait 15 minutes, then try again.");
   const { passwordHash } = await db.user.findUniqueOrThrow({ where: { id: me.id } });
-  if (!(await verifyPassword(String(form.get("current") ?? "").slice(0, 200), passwordHash))) return fail("Your current password isn't right.");
+  if (!(await verifyPassword(String(form.get("current") ?? "").slice(0, 200), passwordHash))) return fail("Your current password isn’t right.");
   const next = String(form.get("password") ?? "");
   const problem = passwordProblem(next);
   if (problem) return fail(problem);

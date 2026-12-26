@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyDiscount, money, moneyExact, moneyInput, parseMoney, parsePercent, percent } from "@/lib/money";
-import { payLink } from "@/lib/pay-links";
-import { brandKey, lastDay, safeUrl, slugify, titleFromUrl } from "@/lib/text";
+import { brandKey, safeUrl, sameSite, slugify, titleFromUrl } from "@/lib/text";
 
 describe("money", () => {
   it("reads prices the way people type them", () => {
@@ -40,13 +39,8 @@ describe("links", () => {
     expect(titleFromUrl("https://www.example.com/en-us/p/mens/mens-1996-retro-jacket-NF0A3C8D?color=JK3")).toBe("Mens 1996 Retro Jacket");
     expect(titleFromUrl("https://example.com/p/12345678")).toBe("");
   });
-  it("fills in the amount for each payment app", () => {
-    expect(payLink("venmo", "@walt-t", 17907, 12)).toBe("https://venmo.com/walt-t?txn=pay&amount=179.07&note=PRODEAL%20%2312");
-    expect(payLink("cashapp", "$walt", 5000, 1)).toBe("https://cash.app/$walt/50.00");
-    expect(payLink("paypal", "walt", 99, 1)).toBe("https://paypal.me/walt/0.99");
-    expect(payLink("zelle", "walt@example.test", 99, 1)).toBeNull();
-    expect(payLink("venmo", "walt/../evil?x", 99, 1)).toBeNull();
+  it("knows a brand's own site from its lookalikes", () => {
+    for (const link of ["https://www.brand.com/x", "https://us.brand.com/x", "http://brand.com"]) expect(sameSite(link, "https://www.brand.com/")).toBe(true);
+    for (const link of ["https://notbrand.com", "https://brand.com.evil.test", ""]) expect(sameSite(link, "https://brand.com")).toBe(false);
   });
 });
-
-it("shows an expiry as the last day it covers", () => expect([lastDay(new Date("2027-01-01T07:00:00Z")), lastDay(null)]).toEqual(["2026-12-31", ""]));

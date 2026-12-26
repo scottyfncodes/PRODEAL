@@ -21,8 +21,7 @@ export function proxy(request: NextRequest) {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    // Product photos may be hosted by the brands themselves.
-    "img-src 'self' https: data: blob:",
+    "img-src 'self' data: blob:",
     "font-src 'self'",
     "connect-src 'self'",
     "manifest-src 'self'",
@@ -42,5 +41,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|photos/|sample/|icons/|favicon|apple-icon|icon|manifest.webmanifest|robots.txt|sw.js|offline.html).*)"],
+  matcher: ["/((?!_next/static|_next/image|photos/|icons/|favicon|apple-icon|icon|manifest.webmanifest|robots.txt|sw.js|offline.html).*)"],
 };

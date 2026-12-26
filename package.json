@@ -2,7 +2,7 @@
   "name": "prodeal",
   "version": "1.0.0",
   "private": true,
-  "description": "PRODEAL by HaveAnApp: a private outdoor gear shop with an audience of one.",
+  "description": "PRODEAL by HaveAnApp: a private directory of pro-deal brands, with gear requests.",
   "engines": {
     "node": ">=22"
   },
@@ -17,7 +17,6 @@
     "test:db": "vitest run tests/db",
     "e2e": "node scripts/e2e.mjs",
     "db:migrate": "prisma migrate deploy",
-    "sample:load": "tsx --env-file-if-exists=.env scripts/sample-catalog.mts",
     "admin:invite": "tsx --env-file-if-exists=.env scripts/admin-invite.mts"
   },
   "dependencies": {

@@ -4,10 +4,11 @@ import { after } from "next/server";
 import { db } from "./db";
 
 /**
- * Email is written to the database in the same transaction as the event it is
- * about, then sent. If sending fails, or no key is set yet, the message waits
- * and goes out on the next attempt. Nothing is ever reported as sent until
- * Resend accepts it.
+ * Automatic email is optional, and off until RESEND_API_KEY and EMAIL_FROM are
+ * set. While it's off nothing is written or waits, and people send their own
+ * message instead (message.ts). While it's on, an email is written to the
+ * database in the same transaction as the event it is about, then sent. If
+ * sending fails it goes out on the next attempt.
  */
 
 export interface Draft {
@@ -16,7 +17,6 @@ export interface Draft {
   html: string;
   text: string;
   replyTo?: string;
-  orderId?: string;
 }
 
 const MAX_ATTEMPTS = 8;
@@ -26,7 +26,7 @@ const STALE_MS = 3 * 864e5;
 export const emailConfigured = () => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 
 export async function queueEmail(tx: Prisma.TransactionClient, drafts: Draft[]): Promise<void> {
-  if (drafts.length) await tx.emailMessage.createMany({ data: drafts });
+  if (drafts.length && emailConfigured()) await tx.emailMessage.createMany({ data: drafts });
 }
 
 async function send(message: EmailMessage): Promise<string | null> {

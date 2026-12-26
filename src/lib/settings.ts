@@ -1,31 +1,20 @@
 import "server-only";
 import { db } from "./db";
-import { cache } from "react";
 
-export const PAY_LABELS = { venmo: "Venmo", zelle: "Zelle", cashapp: "Cash App", paypal: "PayPal" } as const;
-export type PayId = keyof typeof PAY_LABELS;
-export const PAY_IDS = Object.keys(PAY_LABELS) as PayId[];
+const setting = async (key: string): Promise<string> => (await db.setting.findUnique({ where: { key } }))?.value ?? "";
 
-export interface PayMethod {
-  id: PayId;
-  label: string;
-  handle: string;
-  instructions: string;
-  enabled: boolean;
-}
-
-export const payMethods = cache(async (): Promise<PayMethod[]> => {
-  const rows = new Map((await db.paymentMethod.findMany()).map((m) => [m.id, m]));
-  return PAY_IDS.map((id) => {
-    const row = rows.get(id);
-    return { id, label: PAY_LABELS[id], handle: row?.handle ?? "", instructions: row?.instructions ?? "", enabled: Boolean(row?.enabled && row.handle) };
-  });
-});
-
-/** Where order requests go: the address in Settings, or every administrator. */
+/** Where automatic email about requests goes: the address in Settings, or every administrator. */
 export async function ownerInbox(): Promise<string[]> {
-  const row = await db.setting.findUnique({ where: { key: "ownerEmail" } });
-  if (row?.value) return [row.value];
-  const admins = await db.user.findMany({ where: { role: "ADMIN", disabledAt: null }, select: { email: true } });
-  return admins.map((a) => a.email);
+  const email = await setting("ownerEmail");
+  if (email) return [email];
+  return (await db.user.findMany({ where: { role: "ADMIN", disabledAt: null }, orderBy: { createdAt: "asc" }, select: { email: true } })).map((a) => a.email);
 }
+
+/** Who a requester writes to from their own phone. */
+export async function ownerContact(): Promise<{ name: string; email: string; phone: string }> {
+  const [owner, inbox, phone] = await Promise.all([db.user.findFirst({ where: { role: "ADMIN", disabledAt: null }, orderBy: { createdAt: "asc" }, select: { name: true } }), ownerInbox(), setting("ownerPhone")]);
+  return { name: owner?.name.split(" ")[0] ?? "the owner", email: inbox[0] ?? "", phone };
+}
+
+/** How to pay, in the owner's words. Shown only once a price is agreed to. */
+export const payNote = () => setting("payNote");

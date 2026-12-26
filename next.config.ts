@@ -5,6 +5,14 @@ const config: NextConfig = {
   serverExternalPackages: ["sharp"],
   images: { formats: ["image/avif", "image/webp"], qualities: [70, 80] },
   experimental: { serverActions: { bodySizeLimit: "4mb" } },
+  // Where the old shop's addresses lead now.
+  redirects: async () => [
+    ...["/shop", "/p/:path*", "/collections/:path*", "/brands", "/cart", "/checkout"].map((source) => ({ source, destination: "/", permanent: false })),
+    { source: "/saved", destination: "/?saved=1", permanent: false },
+    { source: "/orders", destination: "/requests", permanent: false },
+    { source: "/orders/:path*", destination: "/requests", permanent: false },
+    ...["orders", "requests", "products", "add", "more", "import", "collections", "categories", "sources", "connections"].map((s) => ({ source: `/admin/${s}`, destination: "/admin", permanent: false })),
+  ],
   headers: async () => [
     {
       source: "/(.*)",
@@ -18,7 +26,7 @@ const config: NextConfig = {
       ],
     },
     { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] },
-    { source: "/(photos|sample|icons)/(.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+    { source: "/(photos|icons)/(.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
   ],
 };
 

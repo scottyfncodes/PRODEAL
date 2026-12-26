@@ -4,9 +4,10 @@
 
 Read README.md (pricing rules, privacy) and DESIGN.md (the look) before changing either.
 
-- Prices are decided only in `src/lib/pricing.ts`; orders move only through `src/lib/orders.ts`.
-- Never call something confirmed unless a person checked it. Never invent a discount, price, product or stock.
-- Every page and action calls `requireUser` or `requireAdmin`. Program names, costs and private notes never reach a customer.
+- Prices are decided only in `src/lib/pricing.ts`; requests move only through `src/lib/requests.ts`.
+- Never call something confirmed unless a person checked it. Never invent a discount, price, product or stock. A brand is listed only through the rule in `src/lib/brands.ts`.
+- Every page and action calls `requireUser` or `requireAdmin`. Program names, how something is bought and private notes never reach the person asking.
 - Never commit real rates, member pricing or brand lists: this repository may be public.
-- No automatic charges or purchases, no scraping, no retailer logins.
-- Email goes through the outbox (`src/lib/email.ts`), written in the same transaction as the change it reports.
+- No automatic charges or purchases, no retailer logins, no scraping. The one page the app ever reads is a brand's public home page, for its logo, when the owner taps for it (`src/lib/logo.ts`).
+- Keep it small: no product catalog, no stock or price syncing, no payment processing. The old shop is in the `archive` schema; leave it there.
+- Automatic email is optional and off without a key. Nothing may depend on it. When on, it goes through the outbox (`src/lib/email.ts`), written in the same transaction as the change it reports.
