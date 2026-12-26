@@ -350,7 +350,7 @@ main:has(.finder:last-child) + .foot { border-top: 0; margin-top: 0; }
 .gate-form { padding: 34px var(--gutter) calc(28px + env(safe-area-inset-bottom)); display: grid; align-content: start; gap: 22px; width: 100%; max-width: 460px; margin-inline: auto; }
 .gate-form h1 { font-size: 36px; }
 
-.loading { min-height: 60dvh; display: grid; place-items: center; color: var(--pine); }
+.loading { min-height: 100dvh; display: grid; place-items: center; color: var(--pine); }
 .loading svg { width: 150px; animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.35; } }
 
