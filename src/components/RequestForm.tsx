@@ -54,7 +54,7 @@ export function RequestForm({ clientKey, brands, brandId, url: shared, product: 
             <p className="muted small">An estimate{count > 1 ? ` for ${count}` : ""}, from {picked.name}&rsquo;s usual {dealText(picked)} off. You&rsquo;ll get the real price before anything is ordered.</p>
           </>
         ) : (
-          <p className="muted small">{picked ? `${picked.name} is usually ${dealText(picked)} off. Add the listed price to see an estimate.` : "You’ll get the real price before anything is ordered."}</p>
+          <p className="muted small">{picked?.minBps ? `${picked.name} is usually ${dealText(picked)} off. Add the listed price to see an estimate.` : "You’ll get the real price before anything is ordered."}</p>
         )}
       </div>
       <label className="field"><span>Notes, if any</span><textarea name="notes" rows={3} maxLength={1000} placeholder="A second choice, or when you need it" /></label>

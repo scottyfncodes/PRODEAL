@@ -14,6 +14,9 @@ export function estimate(retailCents: number | null, deal: Deal | null): { lowCe
   return { lowCents: applyDiscount(retailCents, Math.max(deal.minBps, deal.maxBps ?? 0)), highCents: applyDiscount(retailCents, deal.minBps) };
 }
 
+/** What a requester is told about a brand's discount: only a number the owner confirmed, or that there isn't one yet. */
+export const offText = (deal: Deal): string => (deal.minBps === null ? "Price on request" : `${dealText(deal)} off`);
+
 /** "50%" or "30 to 50%". */
 export const dealText = ({ minBps, maxBps }: Deal): string =>
   minBps === null ? "" : maxBps !== null && maxBps > minBps ? `${percent(minBps).replace("%", "")} to ${percent(maxBps)}` : percent(minBps);

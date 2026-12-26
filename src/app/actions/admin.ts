@@ -3,6 +3,7 @@
 import type { GearStatus, RecipientPolicy, Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { createAccessLink, requireAdmin } from "@/lib/auth";
 import { CATEGORIES } from "@/lib/categories";
 import { db } from "@/lib/db";
@@ -10,7 +11,8 @@ import { emailConfigured, flushEmail, queueEmail, sendSoon } from "@/lib/email";
 import { requesterInvite } from "@/lib/email-templates";
 import { checked, done, fail, isEmail, text, texts, type FormState } from "@/lib/forms";
 import { STATUSES } from "@/lib/gear-status";
-import { findLogo, toLogo, type Missing } from "@/lib/logo";
+import { findLogo, toLogo } from "@/lib/logo";
+import { BY_NAME, collectLogos, dropLogo, keepLogo, type LogoResult } from "@/lib/logos";
 import { parseMoney, parsePercent } from "@/lib/money";
 import { addNote, RequestError, sendQuote, setStatus } from "@/lib/requests";
 import { brandKey, hostOf, plural, safeUrl, slugify } from "@/lib/text";
@@ -105,9 +107,6 @@ export async function noteToSelf(number: number, _: FormState, form: FormData): 
 
 // ---------------------------------------------------------------- brands
 
-/** The owner chose the name in type over a logo, so none is looked for again. */
-const BY_NAME = "";
-
 /** The usual discount, or a range. Typed in either order. */
 function discount(form: FormData): { minBps: number | null; maxBps: number | null } {
   const a = rate(form, "min", "Discount"), b = rate(form, "max", "Highest discount");
@@ -115,9 +114,8 @@ function discount(form: FormData): { minBps: number | null; maxBps: number | nul
   return { minBps: Math.min(a, b), maxBps: Math.max(a, b) };
 }
 
-/** Nothing goes live on an assumption: there has to be a discount, and a program whose rules allow this. */
-async function mayConfirm(minBps: number | null, programId: string | null): Promise<void> {
-  if (!minBps) throw new Problem("Enter the discount you saw before you confirm it.");
+/** Nothing goes live on an assumption: the program's rules have to have been read, and allow this. */
+async function mayConfirm(programId: string | null): Promise<void> {
   const program = programId ? await db.program.findUnique({ where: { id: programId } }) : null;
   if (program?.policy === "UNREVIEWED") throw new Problem(`First say whether ${program.name} lets you buy for family, under Programs.`);
   if (program?.policy === "MEMBER_ONLY") throw new Problem(`${program.name} is only for your own use, so its brands can’t be listed.`);
@@ -131,7 +129,7 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
     const twin = await db.brand.findUnique({ where: { matchKey } });
     if (twin && twin.id !== id) throw new Problem(`That’s already on file as ${twin.name}.`);
     const programId = text(form, "program", 40) || null, deal = discount(form), confirmed = checked(form, "confirmed");
-    if (confirmed) await mayConfirm(deal.minBps, programId);
+    if (confirmed) await mayConfirm(programId);
     const old = id ? await db.brand.findUniqueOrThrow({ where: { id } }) : null;
     // The date stays when nothing it vouches for has changed.
     const same = old?.confirmedAt && old.minBps === deal.minBps && old.maxBps === deal.maxBps && old.programId === programId;
@@ -144,40 +142,55 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
     };
     if (id) {
       await db.brand.update({ where: { id }, data });
-      if (old?.logoUrl && old.logoUrl !== data.logoUrl) await db.media.deleteMany({ where: { id: old.logoUrl.replace("/media/", "") } });
+      if (old?.logoUrl !== data.logoUrl) await dropLogo(old?.logoUrl);
     } else {
       let slug = slugify(name);
       for (let n = 2; await db.brand.count({ where: { slug } }); n++) slug = `${slugify(name)}-${n}`;
       created = (await db.brand.create({ data: { ...data, slug } })).id;
     }
+    // A new brand, or a new address: its logo turns up on its own.
+    const look = created ?? (data.websiteUrl !== old?.websiteUrl ? id : null);
+    if (look && data.logoUrl === null) after(() => collectLogos([look]).catch((error) => console.error("Logo search failed.", error)));
     return confirmed && !data.hidden ? "Saved, and live in the directory." : "Saved. It isn’t in the directory.";
   });
   if (created) redirect(`/admin/brands/${created}?saved=1`);
   return result;
 }
 
-/** One tap from the list: the owner has just checked this discount. */
-export async function confirmBrand(id: string, _: FormState, form: FormData): Promise<FormState> {
+export interface Confirmed { id: string; min: string; max: string }
+
+/**
+ * The owner has just checked these in their own account. A discount counts only if it was typed here;
+ * without one the brand is "price on request". `through` moves them all to another program first.
+ */
+export async function confirmBrands(rows: Confirmed[], through: string | null): Promise<FormState> {
   return run(async () => {
-    const brand = await db.brand.findUniqueOrThrow({ where: { id } }), deal = discount(form);
-    await mayConfirm(deal.minBps, brand.programId);
-    await db.brand.update({ where: { id }, data: { ...deal, confirmedAt: new Date() } });
-    return `${brand.name} is live.`;
+    const picked = new Map((Array.isArray(rows) ? rows.slice(0, 500) : []).map((r) => [String(r.id), r]));
+    if (!picked.size) throw new Problem("Tick the brands you can buy.");
+    const brands = await db.brand.findMany({ where: { id: { in: [...picked.keys()] } }, select: { id: true, name: true, programId: true } });
+    const programOf = (own: string | null) => (through === null ? own : through === "none" ? null : String(through));
+    for (const program of new Set(brands.map((b) => programOf(b.programId)))) await mayConfirm(program);
+    const now = new Date();
+    await db.$transaction(brands.map((b) => {
+      const { min, max } = picked.get(b.id)!, form = new FormData();
+      form.set("min", String(min ?? "")); form.set("max", String(max ?? ""));
+      let deal;
+      try { deal = discount(form); } catch (error) { throw error instanceof Problem ? new Problem(`${b.name}. ${error.message}`) : error; }
+      return db.brand.update({ where: { id: b.id }, data: { ...deal, programId: programOf(b.programId), confirmedAt: now } });
+    }));
+    return `${plural(brands.length, "brand")} ${brands.length === 1 ? "is" : "are"} in the directory.`;
   });
 }
 
 export async function deleteBrand(id: string, _: FormState): Promise<FormState> {
   const result = await run(async () => {
     const { logoUrl } = await db.brand.delete({ where: { id } });
-    if (logoUrl) await db.media.deleteMany({ where: { id: logoUrl.replace("/media/", "") } });
+    await dropLogo(logoUrl);
     return "Removed.";
   });
   if (result.done) redirect("/admin/brands");
   return result;
 }
-
-const keepLogo = async (logo: { data: Buffer; width: number; height: number }) =>
-  `/media/${(await db.media.create({ data: { mime: "image/webp", bytes: new Uint8Array(logo.data), width: logo.width, height: logo.height }, select: { id: true } })).id}`;
 
 export async function uploadLogo(form: FormData): Promise<{ url?: string; error?: string }> {
   await requireAdmin();
@@ -202,23 +215,10 @@ export async function logoFromSite(site: string, name: string): Promise<{ url?: 
   return { error: { away: `${host} didn’t answer. Check the address, or add a picture here.`, other: `${host} doesn’t seem to be this brand’s site. Check the address.`, none: `Couldn’t find one on ${host}. Save it from the site and add it here.` }[logo] };
 }
 
-export interface LogoResult { id: string; url?: string; missing?: Missing }
-
 /** Looks for a few brands' logos at once. The page asks again with the next few until every brand has been tried. */
 export async function findLogos(ids: string[]): Promise<LogoResult[]> {
   await requireAdmin();
-  if (!Array.isArray(ids)) return [];
-  const brands = await db.brand.findMany({ where: { id: { in: ids.slice(0, 8).map(String) }, logoUrl: null, websiteUrl: { not: null } }, select: { id: true, name: true, websiteUrl: true } });
-  return Promise.all(brands.map(async ({ id, name, websiteUrl }) => {
-    // One slow site never holds up the rest.
-    const logo = await Promise.race([findLogo(websiteUrl!, name).catch(() => "none" as const), new Promise<Missing>((done) => setTimeout(done, 40_000, "away"))]);
-    if (typeof logo === "string") return { id, missing: logo };
-    const url = await keepLogo(logo);
-    // Someone may have added one by hand meanwhile. Theirs stays.
-    const { count } = await db.brand.updateMany({ where: { id, logoUrl: null }, data: { logoUrl: url } });
-    if (!count) await db.media.deleteMany({ where: { id: url.replace("/media/", "") } });
-    return { id, url: count ? url : undefined };
-  }));
+  return Array.isArray(ids) ? collectLogos(ids.slice(0, 8).map(String)) : [];
 }
 
 /** The name in type instead of the logo that was found. */
@@ -227,7 +227,7 @@ export async function nameInstead(id: string): Promise<void> {
   const brand = await db.brand.findUnique({ where: { id: String(id) }, select: { logoUrl: true } });
   if (!brand?.logoUrl) return;
   await db.brand.update({ where: { id: String(id) }, data: { logoUrl: BY_NAME } });
-  await db.media.deleteMany({ where: { id: brand.logoUrl.replace("/media/", "") } });
+  await dropLogo(brand.logoUrl);
 }
 
 // -------------------------------------------------------------- programs
@@ -242,6 +242,16 @@ export async function saveProgram(id: string | null, _: FormState, form: FormDat
     const data = { name, websiteUrl: link(form, "websiteUrl", "Website"), policy: oneOf(form, "policy", POLICIES, "UNREVIEWED"), rules: text(form, "rules", 1500), notes: text(form, "notes", 1000) };
     if (id) await db.program.update({ where: { id }, data });
     else await db.program.create({ data });
+    return "Saved.";
+  });
+}
+
+/** The one question that decides whether a program's brands can be listed at all. */
+export async function answerProgram(id: string, _: FormState, form: FormData): Promise<FormState> {
+  return run(async () => {
+    const policy = oneOf(form, "policy", POLICIES, "UNREVIEWED");
+    if (policy === "UNREVIEWED") throw new Problem("Choose an answer.");
+    await db.program.update({ where: { id }, data: { policy } });
     return "Saved.";
   });
 }

@@ -19,7 +19,7 @@ await db.$executeRawUnsafe(`TRUNCATE "User", "Program", "Brand", "Media", "GearR
 const adminLink = execFileSync("npx", ["tsx", "scripts/admin-invite.mts", "owner@example.test", "Olive Owner"], { env }).toString().trim();
 
 // Made-up brands from two made-up programs, as they are before the owner has checked any.
-const [club, staff] = await Promise.all(["Pine Pro Club", "Staff Shop"].map((name) => db.program.create({ data: { name } })));
+const [club, staff] = await Promise.all(["Pine Pro Club", "Staff Shop"].map((name) => db.program.create({ data: { name, rules: "Five of any one item a year." } })));
 const NAMES = [["North Ridge", ["apparel", "hiking"], 4000], ["Alder & Oak", ["camping"], 5000], ["Halyard", ["water"], 3000], ["Cairn", ["footwear", "hiking"], 4000], ["Tamarack Outfitting Supply", ["camping", "hiking"], null], ["Sola", ["apparel"], 2500], ["Fjordheim", ["snow", "apparel"], 4500], ["Bivvy", ["camping"], null], ["Kestrel Optics", ["hunting"], 3500], ["Longspoke", ["cycling"], 3000], ["Basecamp Provisions", ["camping", "travel"], 4000], ["Zephyr", ["travel"], 2000]];
 for (const [i, [name, categories, minBps]] of NAMES.entries()) {
   const slug = name.toLowerCase().replace(/[^a-z]+/g, "-");
@@ -59,7 +59,7 @@ try {
   ok("a made-up cookie shows nothing", !(await fake.text()).includes("North Ridge"));
   ok("logos are private", (await fetch(`${BASE}/media/x`, { headers: { cookie: "__Host-prodeal=made-up" } })).status === 404);
   ok("never indexed", (await fetch(`${BASE}/login`)).headers.get("x-robots-tag").includes("noindex") && (await (await fetch(`${BASE}/robots.txt`)).text()).includes("Disallow: /"));
-  ok("cron needs its secret", (await fetch(`${BASE}/api/cron/email`)).status === 404 && (await fetch(`${BASE}/api/cron/email`, { headers: { authorization: "Bearer cron-test" } })).status === 200);
+  ok("cron needs its secret", (await fetch(`${BASE}/api/cron/daily`)).status === 404 && (await fetch(`${BASE}/api/cron/daily`, { headers: { authorization: "Bearer cron-test" } })).status === 200);
   const moved = await Promise.all(["/shop", "/p/old-boot", "/cart", "/brands", "/admin/orders/4"].map((p) => fetch(BASE + p, { redirect: "manual" }).then((r) => r.headers.get("location"))));
   ok("old shop addresses still lead somewhere", moved.slice(0, 4).every((l) => l === "/") && moved[4].includes("/login"), moved.join());
 
@@ -77,29 +77,44 @@ try {
   await owner.sees("Before you share it");
   await owner.shot("dashboard-empty", true); await owner.fits("the dashboard");
   await owner.go("/admin/brands");
-  ok("no brand can be confirmed before its program is answered", (await button(o, "Confirm").count()) === 0 && (await o.getByText("Answer its program first").count()) === NAMES.length);
-  await owner.go("/admin/programs");
-  for (const [name, answer] of [["Pine Pro Club", "Only giftable items, or friends and family events"], ["Staff Shop", "I can buy for family"]]) {
-    const fold = o.locator("details", { hasText: name });
-    await fold.locator("summary").click();
-    await fold.getByLabel(answer).check();
-    await fold.getByLabel("Its rules, shown beside every quote").fill("Five of any one item a year.");
-    if (name === "Staff Shop") await owner.shot("programs", true);
-    await button(fold, "Save").click();
-    await fold.getByText("Saved.").waitFor();
+  const fold = (name) => o.locator("details", { hasText: name });
+  ok("no brand can be ticked before its program is answered", (await o.locator(".checklist").count()) === 0);
+  await owner.shot("brands-question", true); await owner.fits("the first question");
+  for (const [name, answer] of [["Pine Pro Club", "No, only for myself"], ["Staff Shop", "Yes, for anything"]]) {
+    if (!(await fold(name).getAttribute("open") !== null)) await fold(name).locator("summary").click();
+    await fold(name).getByLabel(answer).check();
+    await button(fold(name), "Save").click();
+    await fold(name).getByText(name === "Staff Shop" ? "Ready to confirm" : "Own use only").waitFor();
   }
-  await owner.go("/admin/brands");
-  await owner.shot("brands-to-confirm"); await owner.fits("the brand list");
-  const row = (name) => o.locator("li", { hasText: name });
-  await button(row("Tamarack"), "Confirm").click();
-  ok("a brand with no number can't be confirmed", (await o.getByText("To confirm 12").count()) === 1);
-  for (const [name, , bps] of NAMES) if (bps && name !== "Zephyr") {
-    if (name === "Alder & Oak") await o.getByLabel("Alder & Oak, up to").fill("30");
-    await button(row(name), "Confirm").click();
-    await row(name).waitFor({ state: "detached" });
-  }
+  await owner.sees("Ready to confirm");
+  ok("what's only for the owner isn't waiting on anything", (await button(o, "To confirm 3").count()) === 1);
+  // Staff Shop: every one of its brands at once, with one discount for all but one.
+  const shop = fold("Staff Shop"), club2 = fold("Pine Pro Club");
+  if ((await shop.getAttribute("open")) === null) await shop.locator("summary").click();
+  await shop.getByLabel("Tick them all").check();
+  await shop.getByLabel("Percent off for every ticked brand").fill("40"); await button(shop, "Use for all ticked").click();
+  await shop.getByLabel("Tamarack Outfitting Supply, percent off").fill("");
+  await o.getByLabel("Search brands").fill("tam"); await o.getByLabel("Search brands").fill("");
+  await owner.shot("brands-ticked"); await owner.fits("the list to confirm");
+  await button(shop, "Confirm 3 brands").click();
+  await button(o, "Live 3").waitFor();
+  // Pine Pro Club is no use for family, but six of its brands can be bought another way.
+  await owner.go("/admin/brands"); await button(o, "To confirm 0").click();
+  if ((await club2.getAttribute("open")) === null) await club2.locator("summary").click();
+  for (const name of ["Alder & Oak", "Halyard", "Cairn", "Sola", "Fjordheim", "Basecamp Provisions"]) await club2.getByRole("checkbox", { name, exact: true }).check();
+  await club2.getByLabel("Alder & Oak, percent off").fill("50"); await club2.getByLabel("Alder & Oak, up to").fill("30");
+  await club2.getByLabel("Halyard, percent off").fill("150");
+  await club2.getByLabel("How you buy them").selectOption({ label: "Another way, no program" });
+  await owner.shot("brands-another-way");
+  await button(club2, "Confirm 6 brands").click();
+  await owner.sees("Halyard. Discount", "a slip in one discount says whose, and saves nothing");
+  ok("and the ticks are kept", (await club2.locator(".tick input:checked").count()) === 6);
+  await club2.getByLabel("Halyard, percent off").fill("30");
+  await button(club2, "Confirm 6 brands").click();
+  await button(o, "Live 9").waitFor();
   await button(o, "Live 9").click();
   await owner.sees("30 to 50% off", "a range typed backwards is put right");
+  ok("without a discount it's price on request", (await o.locator("li", { hasText: "Tamarack" }).innerText()).includes("Price on request"));
   await owner.shot("brands-live");
 
   await owner.go("/admin/brands");
@@ -145,7 +160,7 @@ try {
   await w.waitForURL(`${BASE}/`);
   await walt.sees("9 brands, each one checked by hand");
   await walt.shot("home"); await walt.shot("home-full", true); await walt.fits("home");
-  ok("brands nobody confirmed aren't there", !/Tamarack|Bivvy|Zephyr/.test(await w.content()));
+  ok("brands nobody confirmed aren't there", !/Longspoke|Bivvy|Zephyr/.test(await w.content()));
   ok("and the programs are never named", !/Pine Pro|Staff Shop/.test(await w.content()));
   ok("the dashboard is closed to him", (await walt.go("/admin")) === 404 && (await walt.go("/admin/requests/1")) === 404 && (await walt.go("/admin/brands")) === 404);
   await walt.go("/");
@@ -153,12 +168,12 @@ try {
   await walt.sees("1 of 9 brands", "search finds one as he types");
   await w.getByLabel("Search brands").fill("");
   await button(w, "Hiking").click();
-  await walt.sees("2 of 9 brands", "a category narrows it");
+  await walt.sees("3 of 9 brands", "a category narrows it");
   await w.getByRole("button", { name: "Keep Cairn in favorites" }).click();
   await w.getByRole("link", { name: "North Ridge" }).click();
   await w.waitForURL(/brands\/north-ridge/);
   await w.goBack();
-  await walt.sees("2 of 9 brands", "going back lands where he was");
+  await walt.sees("3 of 9 brands", "going back lands where he was");
   await button(w, "Hiking").click();
   await button(w, "Favorites").click();
   await walt.sees("1 of 9 brands", "favorites are kept");
@@ -167,6 +182,7 @@ try {
   ok("the brand's own site is one tap away", (await w.getByRole("link", { name: "Browse north-ridge.example" }).getAttribute("href")) === "https://north-ridge.example/");
   await walt.sees("Sale items and new releases."); await walt.sees("Two of each item a year.");
   await walt.shot("brand", true); await walt.fits("a brand's page");
+  await walt.go("/brands/tamarack-outfitting-supply"); await walt.sees("Price on request", "a brand with no confirmed discount never shows a number"); await walt.shot("brand-on-request", true);
   await walt.go("/brands/zephyr"); await walt.sees("Off the trail", "a brand that isn't confirmed has no page");
   await walt.go("/brands/cairn"); await walt.shot("brand-no-logo", true);
 
@@ -262,7 +278,7 @@ try {
   }
   console.log("\nTaking things away");
   await db.program.update({ where: { name: "Staff Shop" }, data: { policy: "MEMBER_ONLY" } });
-  await walt.go("/"); await walt.sees("7 brands, each one checked by hand", "a program that turns out to be own use takes its brands down");
+  await walt.go("/"); await walt.sees("6 brands, each one checked by hand", "a program that turns out to be own use takes its brands down");
   await owner.go("/admin/brands"); await o.getByLabel("Search brands").fill("cairn"); await o.getByRole("link", { name: "Cairn" }).click();
   await o.waitForURL(/brands\/c/);
   o.once("dialog", (d) => d.accept()); await button(o, "Remove").click(); await o.waitForURL(`${BASE}/admin/brands`);

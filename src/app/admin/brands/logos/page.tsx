@@ -14,7 +14,7 @@ export default async function Logos() {
     <>
       <Link className="crumb" href="/admin/brands">Brands</Link>
       <h1>Logos</h1>
-      <p className="muted intro">Each one comes from the brand’s own home page. Look them over: any that’s wrong can go back to the name.</p>
+      <p className="muted intro">They arrive on their own, each from its brand’s home page. If one looks wrong, use the name instead.</p>
       <LogoWall brands={brands.map((b) => ({ id: b.id, name: b.name, url: b.logoUrl, site: Boolean(b.websiteUrl) }))} />
     </>
   );

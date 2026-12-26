@@ -7,7 +7,7 @@ import { Logo } from "@/components/Logo";
 import { requireUser } from "@/lib/auth";
 import { favoriteIds, listedBrand } from "@/lib/brands";
 import { categoryNames } from "@/lib/categories";
-import { dealText } from "@/lib/pricing";
+import { offText } from "@/lib/pricing";
 import { day, hostOf } from "@/lib/text";
 
 export async function generateMetadata({ params }: PageProps<"/brands/[slug]">): Promise<Metadata> {
@@ -30,8 +30,8 @@ export default async function BrandPage({ params }: PageProps<"/brands/[slug]">)
           {brand.blurb && <p>{brand.blurb}</p>}
         </div>
         <div className="deal">
-          <p className="now">{dealText(brand)} off</p>
-          <p className="muted small">The usual discount, checked {day(brand.confirmedAt!)}. You&rsquo;ll get the exact price for what you choose.</p>
+          <p className="now">{offText(brand)}</p>
+          <p className="muted small">{brand.minBps === null ? "Pick something you like and you’ll hear back with the exact price." : `The usual discount, checked ${day(brand.confirmedAt!)}. You’ll get the exact price for what you choose.`}</p>
         </div>
         <div className="actions">
           {brand.websiteUrl && <a className="btn" href={brand.websiteUrl} target="_blank" rel="noopener noreferrer">Browse {hostOf(brand.websiteUrl)}<Icon name="out" size={17} /></a>}

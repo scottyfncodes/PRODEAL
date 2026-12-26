@@ -10,7 +10,9 @@ export const CATEGORIES = [
   { slug: "hunting", name: "Hunting & optics" },
   { slug: "cycling", name: "Cycling" },
   { slug: "water", name: "On the water" },
+  { slug: "eyewear", name: "Eyewear" },
   { slug: "travel", name: "Packs & travel" },
+  { slug: "vehicle", name: "Car & truck" },
   { slug: "tech", name: "Electronics" },
 ] as const;
 
