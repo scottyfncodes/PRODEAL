@@ -1,0 +1,14 @@
+node_modules
+.next
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+coverage
+test-results
+gitcraft-out
+.vercel
+# Catalogs and discount data are private: they live in the database, never here.
+/private
