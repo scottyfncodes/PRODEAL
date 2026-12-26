@@ -71,6 +71,9 @@ try {
   await o.waitForURL(`${BASE}/`);
   await owner.sees("No brands are live yet", "nothing is shown before it's confirmed");
   await owner.shot("home-empty", true);
+  const untried = () => db.brand.count({ where: { websiteUrl: { not: null }, logoTriedAt: null } });
+  for (let i = 0; i < 40 && await untried(); i++) await new Promise((r) => setTimeout(r, 250));
+  ok("the owner opening the directory starts the logo search", (await untried()) === 0);
   await owner.go(new URL(adminLink).pathname);
   await owner.sees("This link has run out", "the link works once");
   await owner.go("/admin");
@@ -175,6 +178,9 @@ try {
   await walt.shot("brand", true); await walt.fits("a brand's page");
   await walt.go("/brands/tamarack-outfitting-supply"); await walt.sees("Price on request", "a brand with no confirmed discount never shows a number"); await walt.shot("brand-on-request", true);
   await walt.go("/brands/zephyr"); await walt.sees("Off the trail", "a brand that isn't confirmed has no page");
+  await db.brand.update({ where: { slug: "cairn" }, data: { logoTriedAt: null } });
+  await walt.go("/"); await walt.page.waitForLoadState("networkidle");
+  ok("nobody else's visit starts it", (await untried()) === 1);
   await walt.go("/brands/cairn"); await walt.shot("brand-no-logo", true);
 
   console.log("\nWalt asks");
