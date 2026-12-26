@@ -19,7 +19,7 @@ await db.$executeRawUnsafe(`TRUNCATE "User", "Program", "Brand", "Media", "GearR
 const adminLink = execFileSync("npx", ["tsx", "scripts/admin-invite.mts", "owner@example.test", "Olive Owner"], { env }).toString().trim();
 
 // Made-up brands from two made-up programs, as they are before the owner has checked any.
-const [club, staff] = await Promise.all(["Pine Pro Club", "Staff Shop"].map((name) => db.program.create({ data: { name, rules: "Five of any one item a year." } })));
+const [club, staff] = await Promise.all(["Pine Pro Club", "Staff Shop"].map((name) => db.program.create({ data: { name, notes: "Five of any one item a year." } })));
 const NAMES = [["North Ridge", ["apparel", "hiking"], 4000], ["Alder & Oak", ["camping"], 5000], ["Halyard", ["water"], 3000], ["Cairn", ["footwear", "hiking"], 4000], ["Tamarack Outfitting Supply", ["camping", "hiking"], null], ["Sola", ["apparel"], 2500], ["Fjordheim", ["snow", "apparel"], 4500], ["Bivvy", ["camping"], null], ["Kestrel Optics", ["hunting"], 3500], ["Longspoke", ["cycling"], 3000], ["Basecamp Provisions", ["camping", "travel"], 4000], ["Zephyr", ["travel"], 2000]];
 for (const [i, [name, categories, minBps]] of NAMES.entries()) {
   const slug = name.toLowerCase().replace(/[^a-z]+/g, "-");
@@ -78,16 +78,8 @@ try {
   await owner.shot("dashboard-empty", true); await owner.fits("the dashboard");
   await owner.go("/admin/brands");
   const fold = (name) => o.locator("details", { hasText: name });
-  ok("no brand can be ticked before its program is answered", (await o.locator(".checklist").count()) === 0);
-  await owner.shot("brands-question", true); await owner.fits("the first question");
-  for (const [name, answer] of [["Pine Pro Club", "No, only for myself"], ["Staff Shop", "Yes, for anything"]]) {
-    if (!(await fold(name).getAttribute("open") !== null)) await fold(name).locator("summary").click();
-    await fold(name).getByLabel(answer).check();
-    await button(fold(name), "Save").click();
-    await fold(name).getByText(name === "Staff Shop" ? "Ready to confirm" : "Own use only").waitFor();
-  }
-  await owner.sees("Ready to confirm");
-  ok("what's only for the owner isn't waiting on anything", (await button(o, "To confirm 3").count()) === 1);
+  ok("every brand can be ticked at once, with nothing to answer first", (await o.locator(".checklist").count()) === 2 && (await o.locator("input[type=radio]").count()) === 0);
+  await owner.shot("brands-start", true); await owner.fits("the list to start with");
   // Staff Shop: every one of its brands at once, with one discount for all but one.
   const shop = fold("Staff Shop"), club2 = fold("Pine Pro Club");
   if ((await shop.getAttribute("open")) === null) await shop.locator("summary").click();
@@ -98,14 +90,13 @@ try {
   await owner.shot("brands-ticked"); await owner.fits("the list to confirm");
   await button(shop, "Confirm 3 brands").click();
   await button(o, "Live 3").waitFor();
-  // Pine Pro Club is no use for family, but six of its brands can be bought another way.
-  await owner.go("/admin/brands"); await button(o, "To confirm 0").click();
+  // Six from the other program.
+  await owner.go("/admin/brands"); await o.locator(".tabline button", { hasText: "To confirm" }).click();
   if ((await club2.getAttribute("open")) === null) await club2.locator("summary").click();
   for (const name of ["Alder & Oak", "Halyard", "Cairn", "Sola", "Fjordheim", "Basecamp Provisions"]) await club2.getByRole("checkbox", { name, exact: true }).check();
   await club2.getByLabel("Alder & Oak, percent off").fill("50"); await club2.getByLabel("Alder & Oak, up to").fill("30");
   await club2.getByLabel("Halyard, percent off").fill("150");
-  await club2.getByLabel("How you buy them").selectOption({ label: "Another way, no program" });
-  await owner.shot("brands-another-way");
+  await owner.shot("brands-second");
   await button(club2, "Confirm 6 brands").click();
   await owner.sees("Halyard. Discount", "a slip in one discount says whose, and saves nothing");
   ok("and the ticks are kept", (await club2.locator(".tick input:checked").count()) === 6);
@@ -227,12 +218,12 @@ try {
   await owner.shot("dashboard"); await owner.fits("the dashboard with requests");
   await o.getByRole("link", { name: /Ridgeline Rain Shell/ }).click();
   await o.waitForURL(/admin\/requests\/1/);
-  await owner.sees("Five of any one item a year.", "the program's rules are beside the quote");
+  ok("nobody is asked who it's allowed to be for", (await o.locator("input[name=eligible]").count()) === 0 && !/family|allowed/i.test(await o.locator("main").innerText()));
   await o.getByLabel("Price", { exact: true }).fill("168"); await o.getByLabel("Shipping").fill("9.50"); await o.getByLabel("Tax").fill("12.25");
   await owner.shot("quote", true); await owner.fits("the quote form");
   await button(o, "Quote $189.75").click();
   ok("a quote needs the checks", (await db.gearRequest.findUnique({ where: { number: 1 } })).status === "REQUESTED");
-  await o.getByLabel("It’s in stock").check(); await o.getByLabel(/lets me buy|let me buy/).check();
+  await o.getByLabel("It’s in stock").check();
   await button(o, "Quote $189.75").click();
   await owner.sees("Quoted. Now tell Walt");
   ok("the message to Walt is written", (await body(o.getByRole("link", { name: "Text", exact: true }))).includes("$189.75 all in"));
@@ -277,8 +268,6 @@ try {
     }
   }
   console.log("\nTaking things away");
-  await db.program.update({ where: { name: "Staff Shop" }, data: { policy: "MEMBER_ONLY" } });
-  await walt.go("/"); await walt.sees("6 brands, each one checked by hand", "a program that turns out to be own use takes its brands down");
   await owner.go("/admin/brands"); await o.getByLabel("Search brands").fill("cairn"); await o.getByRole("link", { name: "Cairn" }).click();
   await o.waitForURL(/brands\/c/);
   o.once("dialog", (d) => d.accept()); await button(o, "Remove").click(); await o.waitForURL(`${BASE}/admin/brands`);

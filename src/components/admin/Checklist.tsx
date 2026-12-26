@@ -11,9 +11,9 @@ import { Result } from "../forms";
 export interface CheckRow { id: string; name: string; line: string; min: string; max: string }
 interface Mark { on: boolean; min: string; max: string }
 
-/** Tick what can be bought, type a discount where it's known, confirm the lot. `ways` asks how they're bought when their own program is no use. */
-export function Checklist({ brands, word, ways }: { brands: CheckRow[]; word: string; ways?: { id: string; name: string }[] }) {
-  const [marks, setMarks] = useState<Record<string, Mark>>({}), [same, setSame] = useState(""), [through, setThrough] = useState("");
+/** Tick what can be bought, type a discount where it's known, confirm the lot. */
+export function Checklist({ brands, word }: { brands: CheckRow[]; word: string }) {
+  const [marks, setMarks] = useState<Record<string, Mark>>({}), [same, setSame] = useState("");
   const [state, setState] = useState<FormState>({}), [busy, start] = useTransition();
   const of = (b: CheckRow): Mark => marks[b.id] ?? { on: false, min: b.min, max: b.max };
   const set = (rows: CheckRow[], next: (m: Mark) => Partial<Mark>) => setMarks((all) => ({ ...all, ...Object.fromEntries(rows.map((b) => { const m = all[b.id] ?? { on: false, min: b.min, max: b.max }; return [b.id, { ...m, ...next(m) }]; })) }));
@@ -22,7 +22,7 @@ export function Checklist({ brands, word, ways }: { brands: CheckRow[]; word: st
 
   const confirm = () => start(async () => {
     try {
-      const result = await confirmBrands(ticked.map((b) => ({ id: b.id, min: of(b).min, max: of(b).max })), ways ? through : null);
+      const result = await confirmBrands(ticked.map((b) => ({ id: b.id, min: of(b).min, max: of(b).max })));
       setState(result);
       if (result.done) setMarks({});
     } catch (error) {
@@ -59,7 +59,6 @@ export function Checklist({ brands, word, ways }: { brands: CheckRow[]; word: st
       <Result state={state} />
       {ticked.length > 0 && (
         <div className="bar">
-          {ways && <label className="field"><span>How you buy them</span><select required value={through} onChange={(e) => setThrough(e.target.value)}><option value="" disabled>Choose</option>{ways.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}<option value="none">Another way, no program</option></select></label>}
           <p className="small">You checked these in your own account. No discount typed means they show as &ldquo;Price on request&rdquo;.</p>
           <button type="submit" className="btn" disabled={busy}>{busy ? "Saving" : `Confirm ${plural(ticked.length, "brand")}`}</button>
         </div>

@@ -57,7 +57,7 @@ function compose(to: string, subject: string, title: string, lines: string[], ro
 }
 
 export const ownerNewRequest = (to: string, r: Asked, app: string) =>
-  compose(to, `Gear request #${r.number}: ${r.brandName} ${r.product}`, `Gear request #${r.number}`, [`${r.user.name} would like this. Check the price, stock and rules, then send a quote.`], facts(r, true), { label: "Open the request", url: `${app}/admin/requests/${r.number}` }, r.user.email);
+  compose(to, `Gear request #${r.number}: ${r.brandName} ${r.product}`, `Gear request #${r.number}`, [`${r.user.name} would like this. Check the price and stock, then send a quote.`], facts(r, true), { label: "Open the request", url: `${app}/admin/requests/${r.number}` }, r.user.email);
 
 export const ownerAnswer = (to: string, r: Asked, note: string, app: string) =>
   compose(to, r.status === "ACCEPTED" ? `${r.user.name} said yes to #${r.number}` : `${r.user.name} passed on #${r.number}`, r.status === "ACCEPTED" ? "They said yes" : "Not this one",

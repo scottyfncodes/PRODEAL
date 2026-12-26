@@ -65,22 +65,11 @@ model RateLimit {
 
 // ------------------------------------------------- brands and programs
 
-/// Whether a program lets the owner buy for someone else.
-enum RecipientPolicy {
-  UNREVIEWED // nobody has read the rules yet: its brands aren't listed either
-  ALLOWED // buying for family is permitted
-  MEMBER_ONLY // only the member's own use: its brands are never listed or quoted
-  GIFTABLE_ONLY // only items marked giftable, or during a friends-and-family event
-}
-
-/// Where a discount comes from, and that membership's rules. Owner only.
+/// Where a discount comes from. Owner only.
 model Program {
   id         String          @id @default(cuid())
   name       String          @unique
   websiteUrl String?
-  policy     RecipientPolicy @default(UNREVIEWED)
-  /// Shown beside every quote bought through it.
-  rules      String          @default("")
   notes      String          @default("")
   createdAt  DateTime        @default(now())
   updatedAt  DateTime        @updatedAt
@@ -105,7 +94,7 @@ model Brand {
   minBps       Int?
   /// The high end when it varies.
   maxBps       Int?
-  /// When the owner last checked, in their own account, that they can buy it (and its discount, if given). Null means not confirmed.
+  /// When the owner last said they can buy it (and its discount, if given). Null means not confirmed.
   confirmedAt  DateTime?
   /// What the discount doesn't cover. Shown to the requester.
   exclusions   String        @default("")
@@ -186,7 +175,7 @@ model GearRequest {
   totalCents     Int?
   /// The owner's words with the quote.
   message        String         @default("")
-  /// When the owner checked stock and that the program allows this purchase. No quote without it.
+  /// When the owner checked stock. No quote without it.
   checkedAt      DateTime?
   /// How it's being bought. Owner only.
   programName    String         @default("")

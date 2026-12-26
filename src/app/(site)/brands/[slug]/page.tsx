@@ -37,10 +37,10 @@ export default async function BrandPage({ params }: PageProps<"/brands/[slug]">)
           {brand.websiteUrl && <a className="btn" href={brand.websiteUrl} target="_blank" rel="noopener noreferrer">Browse {hostOf(brand.websiteUrl)}<Icon name="out" size={17} /></a>}
           <Link className={brand.websiteUrl ? "btn quiet" : "btn"} href={`/request?brand=${brand.slug}`}>Request gear</Link>
         </div>
-        {(brand.exclusions || brand.restrictions || brand.someItemsOnly) && (
+        {(brand.exclusions || brand.restrictions) && (
           <dl className="terms">
             {brand.exclusions && <div><dt>Not included</dt><dd>{brand.exclusions}</dd></div>}
-            {(brand.restrictions || brand.someItemsOnly) && <div><dt>Good to know</dt><dd>{[brand.someItemsOnly && "Not everything can be bought for someone else. Yours gets checked before you hear a price.", brand.restrictions].filter(Boolean).join("\n")}</dd></div>}
+            {brand.restrictions && <div><dt>Good to know</dt><dd>{brand.restrictions}</dd></div>}
           </dl>
         )}
       </div>

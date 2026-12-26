@@ -112,8 +112,6 @@ export interface QuoteInput {
   message: string;
   /** The owner says it's in stock in this size and color. */
   inStock: boolean;
-  /** The owner says the program's rules allow this purchase. */
-  eligible: boolean;
 }
 
 const SETTLED: GearStatus[] = ["PAID", "ORDERED", "SHIPPED", "COMPLETED"];
@@ -123,18 +121,15 @@ export function sendQuote(number: number, q: QuoteInput): Promise<void> {
   return change(number, async (r, tx) => {
     if (SETTLED.includes(r.status)) throw new RequestError("This is already paid for, so its price is fixed.");
     if (!q.inStock) throw new RequestError("Check that it’s in stock before you quote it.");
-    if (!q.eligible) throw new RequestError("Check that you’re allowed to buy this for them before you quote it.");
     if (q.priceCents <= 0) throw new RequestError("Enter the price of one.");
     const program = q.programId ? await tx.program.findUnique({ where: { id: q.programId } }) : null;
     if (q.programId && !program) throw new RequestError("Choose how you’ll buy it again.");
-    if (program?.policy === "MEMBER_ONLY") throw new RequestError(`${program.name} is only for your own use. Choose another way to buy this, or decline it.`);
-    if (program?.policy === "UNREVIEWED") throw new RequestError(`First say whether ${program.name} lets you buy for family, under Programs.`);
     const { priceCents, shippingCents, taxCents, message } = q;
     return {
       data: { priceCents, shippingCents, taxCents, message, totalCents: quoteTotal({ quantity: r.quantity, priceCents, shippingCents, taxCents }), status: "QUOTED", checkedAt: new Date(), programName: program?.name ?? "" },
       events: [
         { status: "QUOTED", text: r.totalCents === null ? "" : "New price" },
-        { internal: true, text: program ? `Checked stock, and that ${program.name}’s rules allow it` : "Checked stock. An ordinary purchase, with no program" },
+        { internal: true, text: `Checked stock. ${program ? `Buying through ${program.name}` : "An ordinary purchase, with no program"}` },
       ],
       note: message,
       tell: "requester",
@@ -148,7 +143,7 @@ export interface StatusInput { status: GearStatus; note: string; paidVia?: strin
 export function setStatus(number: number, { status, note, paidVia, tracking }: StatusInput): Promise<void> {
   return change(number, async (r) => {
     if (status === r.status && !note && !paidVia && !tracking) throw new RequestError(`It’s already ${STATUS_LABEL[status].toLowerCase()}.`);
-    if (status !== "REQUESTED" && status !== "DECLINED" && (r.totalCents === null || !r.checkedAt)) throw new RequestError("Quote it first: the price, stock and rules have to be checked.");
+    if (status !== "REQUESTED" && status !== "DECLINED" && (r.totalCents === null || !r.checkedAt)) throw new RequestError("Quote it first: the price and stock have to be checked.");
     return {
       data: { status, ...(paidVia ? { paidVia } : {}), ...tracking },
       events: [{ status: status === r.status ? null : status, text: note }],

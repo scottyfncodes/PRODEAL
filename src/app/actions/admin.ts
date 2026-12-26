@@ -1,6 +1,6 @@
 "use server";
 
-import type { GearStatus, RecipientPolicy, Role } from "@prisma/client";
+import type { GearStatus, Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
@@ -75,7 +75,7 @@ export async function quote(number: number, _: FormState, form: FormData): Promi
     if (!how) throw new Problem("Choose how you’ll buy it.");
     await sendQuote(Number(number), {
       programId: how === "none" ? null : how, priceCents, shippingCents: price(form, "shipping", "Shipping") ?? 0, taxCents: price(form, "tax", "Tax") ?? 0,
-      message: text(form, "message", 1000), inStock: checked(form, "inStock"), eligible: checked(form, "eligible"),
+      message: text(form, "message", 1000), inStock: checked(form, "inStock"),
     });
     return "Quoted.";
   });
@@ -114,13 +114,6 @@ function discount(form: FormData): { minBps: number | null; maxBps: number | nul
   return { minBps: Math.min(a, b), maxBps: Math.max(a, b) };
 }
 
-/** Nothing goes live on an assumption: the program's rules have to have been read, and allow this. */
-async function mayConfirm(programId: string | null): Promise<void> {
-  const program = programId ? await db.program.findUnique({ where: { id: programId } }) : null;
-  if (program?.policy === "UNREVIEWED") throw new Problem(`First say whether ${program.name} lets you buy for family, under Programs.`);
-  if (program?.policy === "MEMBER_ONLY") throw new Problem(`${program.name} is only for your own use, so its brands can’t be listed.`);
-}
-
 export async function saveBrand(id: string | null, _: FormState, form: FormData): Promise<FormState> {
   let created: string | null = null;
   const result = await run(async () => {
@@ -129,7 +122,6 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
     const twin = await db.brand.findUnique({ where: { matchKey } });
     if (twin && twin.id !== id) throw new Problem(`That’s already on file as ${twin.name}.`);
     const programId = text(form, "program", 40) || null, deal = discount(form), confirmed = checked(form, "confirmed");
-    if (confirmed) await mayConfirm(programId);
     const old = id ? await db.brand.findUniqueOrThrow({ where: { id } }) : null;
     // The date stays when nothing it vouches for has changed.
     const same = old?.confirmedAt && old.minBps === deal.minBps && old.maxBps === deal.maxBps && old.programId === programId;
@@ -159,24 +151,19 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
 
 export interface Confirmed { id: string; min: string; max: string }
 
-/**
- * The owner has just checked these in their own account. A discount counts only if it was typed here;
- * without one the brand is "price on request". `through` moves them all to another program first.
- */
-export async function confirmBrands(rows: Confirmed[], through: string | null): Promise<FormState> {
+/** The owner says they can buy these. A discount counts only if it was typed here; without one the brand is "price on request". */
+export async function confirmBrands(rows: Confirmed[]): Promise<FormState> {
   return run(async () => {
     const picked = new Map((Array.isArray(rows) ? rows.slice(0, 500) : []).map((r) => [String(r.id), r]));
     if (!picked.size) throw new Problem("Tick the brands you can buy.");
-    const brands = await db.brand.findMany({ where: { id: { in: [...picked.keys()] } }, select: { id: true, name: true, programId: true } });
-    const programOf = (own: string | null) => (through === null ? own : through === "none" ? null : String(through));
-    for (const program of new Set(brands.map((b) => programOf(b.programId)))) await mayConfirm(program);
+    const brands = await db.brand.findMany({ where: { id: { in: [...picked.keys()] } }, select: { id: true, name: true } });
     const now = new Date();
     await db.$transaction(brands.map((b) => {
       const { min, max } = picked.get(b.id)!, form = new FormData();
       form.set("min", String(min ?? "")); form.set("max", String(max ?? ""));
       let deal;
       try { deal = discount(form); } catch (error) { throw error instanceof Problem ? new Problem(`${b.name}. ${error.message}`) : error; }
-      return db.brand.update({ where: { id: b.id }, data: { ...deal, programId: programOf(b.programId), confirmedAt: now } });
+      return db.brand.update({ where: { id: b.id }, data: { ...deal, confirmedAt: now } });
     }));
     return `${plural(brands.length, "brand")} ${brands.length === 1 ? "is" : "are"} in the directory.`;
   });
@@ -232,26 +219,14 @@ export async function nameInstead(id: string): Promise<void> {
 
 // -------------------------------------------------------------- programs
 
-const POLICIES = ["UNREVIEWED", "ALLOWED", "GIFTABLE_ONLY", "MEMBER_ONLY"] as const satisfies RecipientPolicy[];
-
 export async function saveProgram(id: string | null, _: FormState, form: FormData): Promise<FormState> {
   return run(async () => {
     const name = required(form, "name", "The program’s name", 80);
     const twin = await db.program.findUnique({ where: { name } });
     if (twin && twin.id !== id) throw new Problem(`${name} is already here.`);
-    const data = { name, websiteUrl: link(form, "websiteUrl", "Website"), policy: oneOf(form, "policy", POLICIES, "UNREVIEWED"), rules: text(form, "rules", 1500), notes: text(form, "notes", 1000) };
+    const data = { name, websiteUrl: link(form, "websiteUrl", "Website"), notes: text(form, "notes", 2000) };
     if (id) await db.program.update({ where: { id }, data });
     else await db.program.create({ data });
-    return "Saved.";
-  });
-}
-
-/** The one question that decides whether a program's brands can be listed at all. */
-export async function answerProgram(id: string, _: FormState, form: FormData): Promise<FormState> {
-  return run(async () => {
-    const policy = oneOf(form, "policy", POLICIES, "UNREVIEWED");
-    if (policy === "UNREVIEWED") throw new Problem("Choose an answer.");
-    await db.program.update({ where: { id }, data: { policy } });
     return "Saved.";
   });
 }
