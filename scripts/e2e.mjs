@@ -26,6 +26,10 @@ for (const [i, [name, categories, minBps]] of NAMES.entries()) {
   await db.brand.create({ data: { name, slug, matchKey: slug.replaceAll("-", ""), categories, minBps, programId: (i % 4 ? club : staff).id, websiteUrl: i === 4 ? null : `https://${slug}.example/` } });
 }
 
+// A logo the daily job found earlier.
+const picture = await db.media.create({ data: { mime: "image/svg+xml", width: 600, height: 300, bytes: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300"><path d="M100 220 250 60l70 80 40-40 140 120z" fill="#23384d"/><circle cx="430" cy="80" r="26" fill="#c2562d"/></svg>`) } });
+await db.brand.update({ where: { slug: "north-ridge" }, data: { logoUrl: `/media/${picture.id}` } });
+
 const server = spawn("npx", ["next", "start"], { env, stdio: ["ignore", "ignore", "inherit"], detached: true });
 const browser = await chromium.launch();
 let passed = 0;
@@ -71,9 +75,6 @@ try {
   await o.waitForURL(`${BASE}/`);
   await owner.sees("No brands are live yet", "nothing is shown before it's confirmed");
   await owner.shot("home-empty", true);
-  const untried = () => db.brand.count({ where: { websiteUrl: { not: null }, logoTriedAt: null } });
-  for (let i = 0; i < 40 && await untried(); i++) await new Promise((r) => setTimeout(r, 250));
-  ok("the owner opening the directory starts the logo search", (await untried()) === 0);
   await owner.go(new URL(adminLink).pathname);
   await owner.sees("This link has run out", "the link works once");
   await owner.go("/admin");
@@ -115,20 +116,14 @@ try {
   await button(o, "Live 9").click();
   await o.getByRole("link", { name: "North Ridge" }).click();
   await o.waitForURL(/brands\/c/);
-  await o.locator("input[type=file]").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300"><path d="M100 220 250 60l70 80 40-40 140 120z" fill="#23384d"/><circle cx="430" cy="80" r="26" fill="#c2562d"/></svg>`) });
-  await o.locator(".logo-field img").waitFor();
+  ok("nobody is asked for a logo", (await o.locator("input[type=file], a[href*=logos]").count()) === 0);
   await o.getByLabel("What the discount leaves out").fill("Sale items and new releases.");
   await o.getByLabel("Limits on buying").fill("Two of each item a year.");
   await o.getByLabel("A line about them").fill("Shells and layers for wet, windy ridgelines.");
   await owner.shot("brand", true); await owner.fits("the brand form");
   await button(o, "Save").click();
   await owner.sees("Saved, and live in the directory.");
-  await owner.go("/admin/brands"); await o.getByRole("link", { name: /^Logos/ }).click(); await o.waitForURL(/logos/);
-  ok("the logo page has the one that was added", (await o.locator(".wall img").count()) === 1);
-  await button(o, /^Find \d+ logos/).click();
-  await owner.sees("None found.", "looking for logos copes with sites that don't answer");
-  await owner.sees("Its site didn’t answer", "and says which");
-  await owner.shot("logos", true); await owner.fits("the logo page");
+  ok("saving a brand leaves its logo alone", (await db.brand.findUnique({ where: { slug: "north-ridge" } })).logoUrl === `/media/${picture.id}`);
   await owner.go("/admin/settings");
   await o.getByLabel("Your phone number").fill("(555) 010-2030");
   await o.getByLabel("How to pay you").fill("Venmo @olive-owner, or a check is fine.");
@@ -178,16 +173,25 @@ try {
   await walt.shot("brand", true); await walt.fits("a brand's page");
   await walt.go("/brands/tamarack-outfitting-supply"); await walt.sees("Price on request", "a brand with no confirmed discount never shows a number"); await walt.shot("brand-on-request", true);
   await walt.go("/brands/zephyr"); await walt.sees("Off the trail", "a brand that isn't confirmed has no page");
-  await db.brand.update({ where: { slug: "cairn" }, data: { logoTriedAt: null } });
-  await walt.go("/"); await walt.page.waitForLoadState("networkidle");
-  ok("nobody else's visit starts it", (await untried()) === 1);
   await walt.go("/brands/cairn"); await walt.shot("brand-no-logo", true);
 
   console.log("\nWalt asks");
   await walt.go("/request");
   await walt.shot("request-empty", true); await walt.fits("the request form");
+  const brandField = w.getByLabel("Brand", { exact: true });
+  await brandField.pressSequentially("ca");
+  ok("a few letters find the brand", (await w.getByRole("option").allInnerTexts()).join("|").replace(/\s+/g, " ").startsWith("Cairn 40% off"), (await w.getByRole("option").allInnerTexts()).join("|"));
+  await walt.shot("request-brand");
+  await w.getByRole("option", { name: /Cairn/ }).tap();
+  ok("a tap fills it in and puts the list away", (await brandField.inputValue()) === "Cairn" && (await w.getByRole("option").count()) === 0);
+  ok("with its site one tap away", (await w.getByRole("link", { name: "Browse cairn.example" }).getAttribute("href")) === "https://cairn.example/");
+  await brandField.fill("oak"); await brandField.press("ArrowDown"); await brandField.press("Enter");
+  ok("the keyboard works too", (await brandField.inputValue()) === "Alder & Oak" && w.url().endsWith("/request"));
+  await brandField.fill("tamarack outfitting supply"); await w.getByLabel("Product name").focus();
+  ok("a link is asked for only when there's a site to find it on", (await w.getByLabel("Link to the product").getAttribute("required")) === null);
+  await brandField.fill("");
   await w.getByLabel("Link to the product").fill("https://shop.north-ridge.example/p/ridgeline-rain-shell");
-  ok("the link fills in the brand and the name", (await w.locator("select[name=brand] option:checked").innerText()) === "North Ridge" && (await w.getByLabel("Product name").inputValue()) === "Ridgeline Rain Shell");
+  ok("the link fills in the brand and the name", (await w.getByLabel("Brand", { exact: true }).inputValue()) === "North Ridge" && (await w.getByLabel("Product name").inputValue()) === "Ridgeline Rain Shell");
   await w.getByLabel("Size").fill("Large"); await w.getByLabel("Color").fill("Moss");
   await w.getByLabel("Listed price, each").fill("280");
   await walt.sees("About $168", "the estimate is worked out as he types");
@@ -210,7 +214,8 @@ try {
   await walt.shot("sent"); await walt.shot("sent-full", true); await walt.fits("a request");
   await walt.go(`/request?text=${encodeURIComponent("Look at this https://elsewhere.example/p/old-camp-stove")}&title=Old%20Camp%20Stove`);
   ok("a page shared from the phone is filled in", (await w.getByLabel("Product name").inputValue()) === "Old Camp Stove" && (await w.getByLabel("Link to the product").inputValue()).includes("elsewhere.example"));
-  await w.locator("select[name=brand]").selectOption("other"); await w.getByLabel("Which brand?").fill("Elsewhere");
+  await w.getByLabel("Brand", { exact: true }).fill("Elsewhere"); await w.getByLabel("Product name").focus();
+  await walt.sees("Not in the directory, and that’s fine", "a brand that isn't listed can still be asked for");
   await button(w, "Send request").click();
   await w.waitForURL(/requests\/2/);
 
@@ -277,7 +282,8 @@ try {
   await owner.go("/admin/brands"); await o.getByLabel("Search brands").fill("cairn"); await o.getByRole("link", { name: "Cairn" }).click();
   await o.waitForURL(/brands\/c/);
   o.once("dialog", (d) => d.accept()); await button(o, "Remove").click(); await o.waitForURL(`${BASE}/admin/brands`);
-  await owner.go("/admin/brands/logos"); await button(o, "Use the name for North Ridge").click(); await o.locator(".wall").waitFor({ state: "detached" }); await o.waitForLoadState("networkidle");
+  await o.getByLabel("Search brands").fill("north"); await o.getByRole("link", { name: "North Ridge" }).click(); await o.waitForURL(/brands\/c/);
+  await o.getByLabel("Show its name instead of its logo").check(); await button(o, "Save").click(); await owner.sees("Saved, and live in the directory.", "the brand form saves again");
   ok("a logo can go back to the name, and its picture goes too", (await db.brand.findUnique({ where: { slug: "north-ridge" } })).logoUrl === "" && (await db.media.count()) === 0);
   await walt.go("/brands/cairn"); await walt.sees("Off the trail", "a brand can be removed");
   const eve = await person("eve");

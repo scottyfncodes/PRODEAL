@@ -38,7 +38,7 @@ function facts(r: Asked, forOwner: boolean): [string, string][] {
     ...(!quoted && r.estLowCents !== null && r.estHighCents !== null ? [["Estimate", `${rangeText(r.estLowCents, r.estHighCents)} each`] as [string, string]] : []),
     ...(quoted ? quoteRows({ quantity: r.quantity, priceCents: r.priceCents!, shippingCents: r.shippingCents!, taxCents: r.taxCents! }) : []),
     ...(forOwner && r.notes ? [["Note", r.notes] as [string, string]] : []),
-    ["Product page", r.url],
+    ...(r.url ? [["Product page", r.url] as [string, string]] : []),
   ];
 }
 

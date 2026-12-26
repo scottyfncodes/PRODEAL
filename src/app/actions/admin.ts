@@ -11,11 +11,10 @@ import { emailConfigured, flushEmail, queueEmail, sendSoon } from "@/lib/email";
 import { requesterInvite } from "@/lib/email-templates";
 import { checked, done, fail, isEmail, text, texts, type FormState } from "@/lib/forms";
 import { STATUSES } from "@/lib/gear-status";
-import { findLogo, toLogo } from "@/lib/logo";
-import { BY_NAME, collectLogos, dropLogo, keepLogo, type LogoResult } from "@/lib/logos";
+import { BY_NAME, collectLogos, dropLogo } from "@/lib/logos";
 import { parseMoney, parsePercent } from "@/lib/money";
 import { addNote, RequestError, sendQuote, setStatus } from "@/lib/requests";
-import { brandKey, hostOf, plural, safeUrl, slugify } from "@/lib/text";
+import { brandKey, plural, safeUrl, slugify } from "@/lib/text";
 
 /** A message for the form, thrown from anywhere inside an action. */
 class Problem extends Error {}
@@ -125,16 +124,17 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
     const old = id ? await db.brand.findUniqueOrThrow({ where: { id } }) : null;
     // The date stays when nothing it vouches for has changed.
     const same = old?.confirmedAt && old.minBps === deal.minBps && old.maxBps === deal.maxBps && old.programId === programId;
-    const logo = text(form, "logoUrl", 60);
+    // A logo is never asked for. One that was found stays unless the owner would rather have the name.
+    const logoUrl = old?.logoUrl && checked(form, "byName") ? BY_NAME : (old?.logoUrl ?? null);
     const picked = texts(form, "category", 30);
     const data = {
-      name, matchKey, ...deal, programId, websiteUrl: link(form, "websiteUrl", "Website"), logoUrl: /^\/media\/[a-z0-9]+$/.test(logo) ? logo : old && old.logoUrl !== null ? BY_NAME : null,
+      name, matchKey, ...deal, programId, websiteUrl: link(form, "websiteUrl", "Website"), logoUrl,
       blurb: text(form, "blurb", 300) || null, categories: CATEGORIES.map((c) => c.slug).filter((s) => picked.includes(s)), exclusions: text(form, "exclusions", 600), restrictions: text(form, "restrictions", 600),
       notes: text(form, "notes", 1000), hidden: checked(form, "hidden"), confirmedAt: !confirmed ? null : same ? old.confirmedAt : new Date(),
     };
     if (id) {
       await db.brand.update({ where: { id }, data });
-      if (old?.logoUrl !== data.logoUrl) await dropLogo(old?.logoUrl);
+      if (old?.logoUrl !== logoUrl) await dropLogo(old?.logoUrl);
     } else {
       let slug = slugify(name);
       for (let n = 2; await db.brand.count({ where: { slug } }); n++) slug = `${slugify(name)}-${n}`;
@@ -142,7 +142,7 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
     }
     // A new brand, or a new address: its logo turns up on its own.
     const look = created ?? (data.websiteUrl !== old?.websiteUrl ? id : null);
-    if (look && data.logoUrl === null) after(() => collectLogos([look]).catch((error) => console.error("Logo search failed.", error)));
+    if (look && logoUrl === null) after(() => collectLogos([look]).catch((error) => console.error("Logo search failed.", error)));
     return confirmed && !data.hidden ? "Saved, and live in the directory." : "Saved. It isn’t in the directory.";
   });
   if (created) redirect(`/admin/brands/${created}?saved=1`);
@@ -177,44 +177,6 @@ export async function deleteBrand(id: string, _: FormState): Promise<FormState> 
   });
   if (result.done) redirect("/admin/brands");
   return result;
-}
-
-export async function uploadLogo(form: FormData): Promise<{ url?: string; error?: string }> {
-  await requireAdmin();
-  const file = form.get("logo");
-  if (!(file instanceof File) || !file.size) return { error: "Choose a picture of the logo." };
-  try {
-    const logo = await toLogo(Buffer.from(await file.arrayBuffer()));
-    return logo ? { url: await keepLogo(logo) } : { error: "That picture is too small, or isn’t a picture. Try a larger PNG or JPEG." };
-  } catch {
-    return { error: "That file couldn’t be read. Try a PNG or JPEG." };
-  }
-}
-
-export async function logoFromSite(site: string, name: string): Promise<{ url?: string; error?: string }> {
-  await requireAdmin();
-  const url = safeUrl(String(site));
-  if (!url) return { error: "Add the brand’s website first." };
-  if (!brandKey(String(name))) return { error: "Add the brand’s name first." };
-  const logo = await findLogo(url, String(name).slice(0, 80));
-  if (typeof logo !== "string") return { url: await keepLogo(logo) };
-  const host = hostOf(url);
-  return { error: { away: `${host} didn’t answer. Check the address, or add a picture here.`, other: `${host} doesn’t seem to be this brand’s site. Check the address.`, none: `Couldn’t find one on ${host}. Save it from the site and add it here.` }[logo] };
-}
-
-/** Looks for a few brands' logos at once. The page asks again with the next few until every brand has been tried. */
-export async function findLogos(ids: string[]): Promise<LogoResult[]> {
-  await requireAdmin();
-  return Array.isArray(ids) ? collectLogos(ids.slice(0, 8).map(String)) : [];
-}
-
-/** The name in type instead of the logo that was found. */
-export async function nameInstead(id: string): Promise<void> {
-  await requireAdmin();
-  const brand = await db.brand.findUnique({ where: { id: String(id) }, select: { logoUrl: true } });
-  if (!brand?.logoUrl) return;
-  await db.brand.update({ where: { id: String(id) }, data: { logoUrl: BY_NAME } });
-  await dropLogo(brand.logoUrl);
 }
 
 // -------------------------------------------------------------- programs

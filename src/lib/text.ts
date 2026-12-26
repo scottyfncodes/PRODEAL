@@ -22,6 +22,9 @@ export function brandKey(name: string): string {
   return (kept.length ? kept : base).join("");
 }
 
+/** A name as it's searched for: "North-Ridge", "north ridge" and "northridge" are the same. */
+export const plain = (s: string) => s.normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+
 /** Only web links are ever stored or rendered as links. */
 export function safeUrl(input: string): string | null {
   const text = input.trim();

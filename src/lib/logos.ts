@@ -6,9 +6,9 @@ import { findLogo, type Logo, type Missing } from "./logo";
 export const BY_NAME = "";
 const MONTH = 30 * 864e5, AT_ONCE = 12;
 
-export interface LogoResult { id: string; url?: string; missing?: Missing }
+interface LogoResult { id: string; url?: string; missing?: Missing }
 
-export const keepLogo = async (logo: Logo): Promise<string> =>
+const keepLogo = async (logo: Logo): Promise<string> =>
   `/media/${(await db.media.create({ data: { mime: "image/webp", bytes: new Uint8Array(logo.data), width: logo.width, height: logo.height }, select: { id: true } })).id}`;
 
 export const dropLogo = async (url: string | null | undefined): Promise<void> => {
@@ -20,7 +20,7 @@ async function collect({ id, name, websiteUrl }: { id: string; name: string; web
   const logo = await Promise.race([findLogo(websiteUrl!, name).catch(() => "none" as const), new Promise<Missing>((done) => setTimeout(done, 40_000, "away"))]);
   if (typeof logo === "string") return { id, missing: logo };
   const url = await keepLogo(logo);
-  // Someone may have added one by hand meanwhile. Theirs stays.
+  // Another run may have found one meanwhile. That one stays.
   const { count } = await db.brand.updateMany({ where: { id, logoUrl: null }, data: { logoUrl: url } });
   if (!count) await dropLogo(url);
   return { id, url: count ? url : undefined };

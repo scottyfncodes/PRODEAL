@@ -15,7 +15,7 @@ export default async function Request({ searchParams }: PageProps<"/request">) {
   return (
     <div className="wrap page narrow">
       <div className="page-head"><h1>Request gear</h1><p className="muted">One product at a time. Nothing is owed until you say yes to a price.</p></div>
-      <RequestForm clientKey={crypto.randomUUID()} brands={brands.map(({ id, name, websiteUrl, minBps, maxBps }) => ({ id, name, websiteUrl, minBps, maxBps }))} brandId={brands.find((b) => b.slug === said("brand"))?.id ?? ""} url={url} product={said("title").slice(0, 160)} />
+      <RequestForm clientKey={crypto.randomUUID()} brands={brands.map(({ id, name, websiteUrl, minBps, maxBps }) => ({ id, name, websiteUrl, minBps, maxBps }))} brand={brands.find((b) => b.slug === said("brand"))?.name ?? ""} url={url} product={said("title").slice(0, 160)} />
     </div>
   );
 }

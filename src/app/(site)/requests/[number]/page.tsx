@@ -36,6 +36,7 @@ export default async function RequestPage({ params, searchParams }: PageProps<"/
           <section className="block first">
             <p className="note">{sent ? `It’s saved. Let ${owner.name} know you sent it, and the message writes itself.` : STATUS_NOTE[r.status]}</p>
             {r.status === "REQUESTED" && <SendIt to={owner} message={toOwner(r, owner.name, appUrl())} quiet={!sent} />}
+            {sent && <Link className="text-btn" href="/request">Request something else</Link>}
             {r.message && priced && r.status !== "DECLINED" && <p className="prose">{r.message}</p>}
             {r.status === "QUOTED" && <><Sums request={r} /><Answer number={r.number} total={r.totalCents!} label={moneyExact(r.totalCents!)} /></>}
             {r.status === "ACCEPTED" && (

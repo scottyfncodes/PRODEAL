@@ -11,9 +11,11 @@ import { emailConfigured } from "@/lib/email";
 import { OWNER_NEXT, STATUS_LABEL } from "@/lib/gear-status";
 import { toRequester } from "@/lib/message";
 import { dealText } from "@/lib/pricing";
-import { day, dayShort } from "@/lib/text";
+import { day, dayShort, hostOf } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Request" };
+
+const ProductPage = ({ url }: { url: string }) => <a className="link" href={url} target="_blank" rel="noopener noreferrer">{hostOf(url)}</a>;
 
 export default async function AdminRequest({ params, searchParams }: PageProps<"/admin/requests/[number]">) {
   await requireAdmin();
@@ -44,7 +46,7 @@ export default async function AdminRequest({ params, searchParams }: PageProps<"
       <SendIt to={{ email: r.user.email, phone: "" }} message={toRequester(r, r.user.name, appUrl())} quiet={!moved} />
     </section>
   );
-  const next = r.status !== "REQUESTED" && !finished && <section className="block"><h2>Next</h2>{OWNER_NEXT[r.status] && <p className="muted">{OWNER_NEXT[r.status]!.note}.</p>}{statusForm}</section>;
+  const next = r.status !== "REQUESTED" && !finished && <section className="block"><h2>Next</h2>{OWNER_NEXT[r.status] && <p className="muted">{OWNER_NEXT[r.status]!.note}{r.status === "PAID" && r.url ? <> on <ProductPage url={r.url} />, or in your own account.</> : "."}</p>}{statusForm}</section>;
   return (
     <>
       <Link className="crumb" href="/admin">Requests</Link>
@@ -62,7 +64,7 @@ export default async function AdminRequest({ params, searchParams }: PageProps<"
 
       {r.status === "REQUESTED" && (
         <>
-          <section className="block"><h2>Quote it</h2><p className="muted">Check the price and stock in your own account first.</p>{quoteForm}</section>
+          <section className="block"><h2>Quote it</h2><p className="muted">Check the price and stock in your own account first{r.url && <>, or on <ProductPage url={r.url} /></>}.</p>{quoteForm}</section>
           <details className="fold"><summary>Decline it</summary><div><StatusForm number={r.number} status={r.status} who={who} quoted={false} tracking={tracking} options={["DECLINED"]} /></div></details>
         </>
       )}

@@ -3,14 +3,12 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useDeferredValue, useState } from "react";
-import { plural } from "@/lib/text";
+import { plain, plural } from "@/lib/text";
 import { FavoriteButton } from "./FavoriteButton";
 import { Icon } from "./icons";
 import { Logo } from "./Logo";
 
 export interface DirectoryBrand { id: string; slug: string; name: string; logoUrl: string | null; deal: string; categories: string[]; favorite: boolean }
-
-const plain = (s: string) => s.normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
 
 /** The whole directory is on the page already, so searching and filtering never wait for a signal. */
 export function Directory({ brands, categories }: { brands: DirectoryBrand[]; categories: { slug: string; name: string }[] }) {

@@ -21,7 +21,7 @@ Libre Caslon Condensed for headings, Hanken Grotesk for everything else. The wor
 
 ## Brand plates
 
-Every brand sits on the same stone plate. A logo is trimmed, kept see-through and multiplied onto it. White that stands on nothing is put in ink, so a logo made for a dark header still shows; its other colors are never touched. Without one, the brand's name is set in our own type, so a missing logo never looks missing. The name is always written under the plate too: some logos are only a symbol.
+Every brand sits on the same stone plate. A logo is trimmed, kept see-through and multiplied onto it. White that stands on nothing is put in ink, so a logo made for a dark header still shows; its other colors are never touched. Without one, the brand's name is set in our own type, in one size with a second for long names, so a missing logo never looks missing. Names break between words, never inside one. The name is always written under the plate too: some logos are only a symbol.
 
 ## Rules
 

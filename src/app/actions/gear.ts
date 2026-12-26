@@ -27,13 +27,12 @@ export async function sendRequest(_: FormState, form: FormData): Promise<FormSta
   const me = await requireUser();
   const clientKey = text(form, "key", 60);
   if (!/^[\w-]{16,60}$/.test(clientKey)) return fail("Please reload the page and try again.");
-  const choice = text(form, "brand", 40), other = choice === "other";
-  const brandName = other ? text(form, "brandName", 80) : "";
-  if (!choice || (other && !brandName)) return fail("Say which brand it is.");
+  const brandName = text(form, "brandName", 80);
+  if (!brandName) return fail("Say which brand it is.");
   const product = text(form, "product", 160);
   if (!product) return fail("Add the product’s name.");
-  const url = safeUrl(text(form, "url", 2000));
-  if (!url) return fail("Paste the full link to the product’s page.");
+  const link = text(form, "url", 2000), url = link ? safeUrl(link) : "";
+  if (url === null) return fail("Paste the full link to the product’s page.");
   const quantity = wholeNumber(form, "quantity", 1, MAX_QUANTITY);
   if (!quantity) return fail(`Choose between 1 and ${MAX_QUANTITY}.`);
   const retail = text(form, "retail", 20), retailCents = retail ? parseMoney(retail) : null;
@@ -41,7 +40,7 @@ export async function sendRequest(_: FormState, form: FormData): Promise<FormSta
   if (!(await allow(`request:${me.id}`, 40, 24 * 60 * 60 * 1000))) return fail("That’s a lot of requests for one day. Try again tomorrow.");
   let number: number;
   try {
-    number = await submitRequest(me.id, clientKey, { brandId: other ? null : choice, brandName, product, url, quantity, retailCents, size: text(form, "size", 60), color: text(form, "color", 60), notes: text(form, "notes", 1000) });
+    number = await submitRequest(me.id, clientKey, { brandName, product, url, quantity, retailCents, size: text(form, "size", 60), color: text(form, "color", 60), notes: text(form, "notes", 1000) });
   } catch (error) {
     if (error instanceof RequestError) return fail(error.message);
     throw error;
