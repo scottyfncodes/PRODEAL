@@ -73,7 +73,7 @@
   .save-bar { margin-inline: 0; padding-inline: 0; }
 }
 .order-note { margin-top: 16px; }
-.admin .order-note + .block, .admin .crumb ~ .block:first-of-type { margin-top: 26px; }
+.admin .order-note + .block, .admin .rows + .block:first-of-type, .admin .crumb ~ .block:first-of-type { margin-top: 26px; }
 .after-items { padding-top: 20px; }
 .removed { color: var(--muted); }
 .cost { max-width: 220px; }
@@ -111,3 +111,15 @@ input[type="file"] { font-size: 15px; padding-block: 6px; max-width: 100%; }
 .steps { padding-left: 1.25em; display: grid; gap: 10px; }
 .steps li { list-style: decimal; }
 .steps code { font-size: 14px; overflow-wrap: anywhere; user-select: all; }
+.paste-rows { border-top: 1px solid var(--rule); }
+.paste-rows > li { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: start; padding-block: 12px; border-bottom: 1px solid var(--rule); }
+.paste-rows > li:has(input[name="item"]:not(:checked)) > div { opacity: 0.55; }
+.paste-rows > li > .check { min-height: 50px; align-items: center; }
+.paste-rows > li > div { display: grid; gap: 8px; min-width: 0; }
+.paste-name { width: 100%; font-weight: 580; border-color: transparent; background: none; padding-inline: 0; }
+.paste-name:focus { padding-inline: 10px; background: var(--snow); }
+.paste-line { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.paste-line .field > span { font-size: 13px; }
+.paste-line input { padding-inline: 10px; }
+button.link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; min-height: 32px; }
+.cap::first-letter { text-transform: uppercase; }

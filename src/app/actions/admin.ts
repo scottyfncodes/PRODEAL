@@ -1,21 +1,24 @@
 "use server";
 
-import type { Availability, Confidence, OrderStatus, Prisma, ProductStatus, RecipientPolicy, Role, SourceKind } from "@prisma/client";
+import type { Availability, Confidence, OrderStatus, Prisma, ProductStatus, Role, SourceKind } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import sharp from "sharp";
 import { appUrl, createAccessLink, requireAdmin } from "@/lib/auth";
 import { searchTextFor, uniqueSlug } from "@/lib/catalog";
-import { brandsForProvider, forProvider, isPersonal, providerFor } from "@/lib/connections";
+import { forProvider, providerFor } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { emailConfigured, flushEmail, queueEmail, sendSoon } from "@/lib/email";
 import { customerInvite, customerRequestAdded, customerRequestDeclined } from "@/lib/email-templates";
 import { checked, done, fail, isEmail, text, texts, wholeNumber, type FormState } from "@/lib/forms";
 import { applyBrands, applyProducts } from "@/lib/import-apply";
-import { parseImport, type Issue } from "@/lib/import-parse";
+import { parseImport, type Issue, type ProductRow } from "@/lib/import-parse";
 import { parseMoney, parsePercent } from "@/lib/money";
 import { ORDER_FLOW, STATUS_LABEL } from "@/lib/order-status";
 import { addInternalNote, confirmOrder, OrderError, recordPayment, setStatus } from "@/lib/orders";
+import { categoriesFor } from "@/lib/retail";
+import { findPhotos, syncRetail } from "@/lib/retail-sync";
 import { loadSamples, removeSamples } from "@/lib/sample-catalog";
 import { PAY_IDS, PAY_LABELS } from "@/lib/settings";
 import { brandKey, plural, safeUrl, slugify, throughDay } from "@/lib/text";
@@ -68,15 +71,7 @@ const required = (form: FormData, key: string, label: string, max = 160): string
   if (!v) throw new Problem(`${label} is missing.`);
   return v;
 };
-const POLICIES = ["UNREVIEWED", "ALLOWED", "GIFTABLE_ONLY", "MEMBER_ONLY"] as const satisfies RecipientPolicy[];
 const confidence = (yes: boolean): Confidence => (yes ? "CONFIRMED" : "REPORTED");
-
-/** A friends-and-family event. It always ends, so a rate needs its last day. */
-const eventTerms = (form: FormData, rateKey: string, untilKey: string) => {
-  const giftBps = rate(form, rateKey, "Friends and family discount"), giftUntil = until(form, untilKey);
-  if (giftBps !== null && !giftUntil) throw new Problem("Add the event's last day.");
-  return { giftBps, giftUntil: giftBps === null ? null : giftUntil };
-};
 
 // ---------------------------------------------------------------- orders
 
@@ -171,7 +166,7 @@ export async function saveProduct(id: string | null, _: FormState, form: FormDat
     const offers = texts(form, "offer").map((sourceId) => {
       const priceCents = price(form, `offerPrice:${sourceId}`, "Program price"), bps = rate(form, `offerRate:${sourceId}`, "Program discount");
       if (priceCents !== null && priceCents > msrpCents) throw new Problem("A program price is higher than retail. Check both numbers.");
-      return { sourceId, priceCents, bps: priceCents === null ? bps : null, excluded: checked(form, `offerExcluded:${sourceId}`), giftable: form.has(`offerGift:${sourceId}`) ? checked(form, `offerGiftable:${sourceId}`) : null, confidence: confidence(checked(form, `offerConfirmed:${sourceId}`)), expiresAt: until(form, `offerUntil:${sourceId}`) };
+      return { sourceId, priceCents, bps: priceCents === null ? bps : null, excluded: checked(form, `offerExcluded:${sourceId}`), confidence: confidence(checked(form, `offerConfirmed:${sourceId}`)), expiresAt: until(form, `offerUntil:${sourceId}`) };
     });
     if (overrideCents !== null && overrideCents > msrpCents) throw new Problem("Your set price is higher than retail. Check both numbers.");
     const recheck = checked(form, "recheck");
@@ -185,7 +180,7 @@ export async function saveProduct(id: string | null, _: FormState, form: FormDat
       const before = id ? await tx.product.findUniqueOrThrow({ where: { id }, include: { variants: true, offers: true, images: true } }) : null;
       const now = new Date();
       // "Checked" dates move only when a confirmed price is new or different, or the owner says they looked again.
-      const checkedAt = (o: Omit<(typeof offers)[number], "giftable">) => {
+      const checkedAt = (o: (typeof offers)[number]) => {
         if (o.confidence !== "CONFIRMED" || (o.priceCents === null && o.bps === null)) return null;
         const old = before?.offers.find((x) => x.sourceId === o.sourceId);
         const same = old?.confidence === "CONFIRMED" && old.priceCents === o.priceCents && old.bps === o.bps;
@@ -216,11 +211,9 @@ export async function saveProduct(id: string | null, _: FormState, form: FormDat
       await tx.productCategory.deleteMany({ where: { productId } });
       await tx.productCategory.createMany({ data: categories.map((c) => ({ productId, categoryId: c.id })) });
       await tx.productOffer.deleteMany({ where: { productId } });
-      await tx.productOffer.createMany({ data: offers.map(({ giftable, ...o }) => {
-        const old = before?.offers.find((x) => x.sourceId === o.sourceId);
-        const giftSeenAt = giftable === null ? (old?.giftSeenAt ?? null) : !giftable ? null : old?.giftSeenAt && !recheck ? old.giftSeenAt : now;
-        return { ...o, productId, url: old?.url ?? null, giftSeenAt, lastVerifiedAt: checkedAt(o) };
-      }).filter((o) => o.priceCents !== null || o.bps !== null || o.excluded || o.giftSeenAt) });
+      await tx.productOffer.createMany({
+        data: offers.filter((o) => o.priceCents !== null || o.bps !== null || o.excluded).map((o) => ({ ...o, productId, url: before?.offers.find((x) => x.sourceId === o.sourceId)?.url ?? null, lastVerifiedAt: checkedAt(o) })),
+      });
       const alts = new Map(before?.images.map((i) => [i.url, i.alt]));
       await tx.productImage.deleteMany({ where: { productId } });
       await tx.productImage.createMany({ data: images.map((url, sort) => ({ productId, url, alt: alts.get(url) || `${brand.name} ${name}`, sort })) });
@@ -288,7 +281,6 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
       return {
         sourceId, minBps, maxBps: maxBps === minBps ? null : maxBps, listed: checked(form, `listed:${sourceId}`), confidence: confidence(checked(form, `confirmed:${sourceId}`)),
         exclusions: text(form, `exclusions:${sourceId}`, 500) || null, excludedCategories: texts(form, `excluded:${sourceId}`, 80), expiresAt: until(form, `until:${sourceId}`),
-        ...(form.has(`event:${sourceId}`) ? eventTerms(form, `giftRate:${sourceId}`, `giftUntil:${sourceId}`) : {}),
       };
     });
     await db.$transaction(async (tx) => {
@@ -336,7 +328,7 @@ export async function saveSource(id: string | null, _: FormState, form: FormData
     if (count && reportedBrandCount === null) throw new Problem("Brands listed has to be a whole number.");
     const data = {
       name, kind: oneOf(form, "kind", ["DIRECTORY", "BRAND", "RETAILER"] as const satisfies SourceKind[], "DIRECTORY"), websiteUrl: link(form, "websiteUrl", "Website"),
-      defaultBps: rate(form, "default", "Usual discount"), confidence: confidence(isConfirmed), recipientPolicy: oneOf(form, "policy", POLICIES, "UNREVIEWED"),
+      defaultBps: rate(form, "default", "Usual discount"), confidence: confidence(isConfirmed),
       reportedBrandCount, restrictions: text(form, "restrictions", 2000) || null, notes: text(form, "notes", 2000) || null, active: checked(form, "active"), expiresAt: until(form, "until"),
     };
     const old = id ? await db.discountSource.findUniqueOrThrow({ where: { id } }) : null;
@@ -482,13 +474,10 @@ export async function importCatalog(_: ImportState, form: FormData): Promise<Imp
     if (kind === "brands" && !sourceId) throw new Problem("Choose the program these brands come from.");
     const source = sourceId ? await db.discountSource.findUnique({ where: { id: sourceId } }) : null;
     if (sourceId && !source) throw new Problem("Choose the program again.");
-    const provider = providerFor(source?.slug), brands = brandsForProvider(provider, parsed.brands), products = forProvider(provider, parsed.products);
-    parsed.brands = brands.rows; parsed.products = products.rows;
-    parsed.issues.push(...brands.issues, ...products.issues);
+    const products = forProvider(providerFor(source?.slug), parsed.products);
+    parsed.products = products.rows; parsed.issues.push(...products.issues);
     const rows = parsed[kind].length;
     const publish = checked(form, "publish");
-    // From a program that's only the owner's, what isn't giftable stays out of the shop.
-    const kept = kind === "products" && publish && source && isPersonal(source.recipientPolicy) ? parsed.products.filter((p) => !p.giftable).length : 0;
     if (!rows) throw new Problem(parsed.issues[0] ? parsed.issues[0].message : "Nothing to import.");
 
     if (text(form, "step", 10) !== "import") {
@@ -501,7 +490,7 @@ export async function importCatalog(_: ImportState, form: FormData): Promise<Imp
     const tally = kind === "brands" ? await applyBrands(parsed.brands, sourceId!) : await applyProducts(parsed.products, sourceId, publish);
     if (source) await touch(source.id);
     await db.importRun.create({ data: { kind, filename: file instanceof File && file.size ? file.name.slice(0, 200) : "Pasted", ...tally, skipped: parsed.issues.length, issues: parsed.issues.slice(0, 200) as unknown as Prisma.InputJsonValue } });
-    return `${plural(tally.created, `new ${kind.slice(0, -1)}`)}, ${tally.updated.toLocaleString("en-US")} updated${parsed.issues.length ? `, ${plural(parsed.issues.length, "note")} along the way` : ""}.${kept ? ` ${plural(kept, "item")} not marked giftable. New ones stay out of the shop.` : ""}`;
+    return `${plural(tally.created, `new ${kind.slice(0, -1)}`)}, ${tally.updated.toLocaleString("en-US")} updated${parsed.issues.length ? `, ${plural(parsed.issues.length, "note")} along the way` : ""}.`;
   });
   return { ...result, preview };
 }
@@ -511,65 +500,92 @@ export async function importCatalog(_: ImportState, form: FormData): Promise<Imp
 /** Notes that a program's data was brought in or checked just now, by hand. */
 const touch = (id: string) => db.discountSource.update({ where: { id }, data: { refreshedAt: new Date() } });
 
-async function programOf(id: string) {
-  const source = await db.discountSource.findUniqueOrThrow({ where: { id } });
-  return { source, provider: providerFor(source.slug) };
-}
-
-/** Starts a known program with its published rules, or applies them where none were chosen. */
+/** Starts one of the known programs. */
 export async function setUpConnection(slug: string, _: FormState): Promise<FormState> {
   return run(async () => {
     const p = providerFor(slug);
     if (!p) throw new Problem("That program isn't one PRODEAL knows.");
-    await db.discountSource.upsert({ where: { slug }, create: { slug, name: p.name, kind: p.kind, websiteUrl: p.siteUrl, recipientPolicy: p.policy }, update: { recipientPolicy: p.policy } });
+    await db.discountSource.upsert({ where: { slug }, create: { slug, name: p.name, kind: p.kind, websiteUrl: p.siteUrl }, update: {} });
     return "Set up.";
   });
+}
+
+/** Looks at the whole public store again now, instead of waiting for the daily round. */
+export async function refreshRetail(_: FormState): Promise<FormState> {
+  return run(async () => {
+    const { checked: seen, added, failed } = await syncRetail();
+    if (!seen && !added && failed) throw new Problem("The store's listings can't be reached right now. What's here stays as it was last seen.");
+    return `${[seen && `${plural(seen, "item")} checked`, added && `${plural(added, "new item")} added`].filter(Boolean).join(", ") || "Everything was already up to date"}.${failed ? " Some lookups didn't answer, so a few items keep their last check." : ""}`;
+  });
+}
+
+/** One item as the owner copied it from their own account. */
+function offerRow(form: FormData, at: number, key: (field: string) => string): ProductRow {
+  const name = text(form, key("name"), 160), brand = text(form, key("brand"), 80), of = name ? `${name}: ` : "";
+  if (!name) throw new Problem("An item is missing its name.");
+  if (!brandKey(brand)) throw new Problem(`${of}the brand is missing.`);
+  const msrpCents = price(form, key("msrp"), `${of}retail price`), priceCents = price(form, key("price"), `${of}your price`);
+  if (!msrpCents) throw new Problem(`${of}the retail price is missing.`);
+  if (priceCents === null) throw new Problem(`${of}your price is missing.`);
+  if (priceCents > msrpCents) throw new Problem(`${of}your price is higher than retail. Check both numbers.`);
+  return {
+    row: at, externalId: null, brand, name, msrpCents, priceCents, bps: null, confirmed: true, url: link(form, key("url"), `${of}link`), offerUrl: null, soldOut: null, until: null,
+    images: [], sizes: list(text(form, key("sizes"), 2000)), colors: list(text(form, key("colors"), 2000)), categories: categoriesFor(name), description: "",
+  };
+}
+
+/** Saves items from a program, then looks for a retail photo of any that have none. */
+async function saveOffers(sourceId: string, rows: ProductRow[], publish: boolean) {
+  const source = await db.discountSource.findUniqueOrThrow({ where: { id: sourceId } });
+  const tally = await applyProducts(forProvider(providerFor(source.slug), rows).rows, sourceId, publish);
+  await touch(sourceId);
+  after(async () => { if (await findPhotos({ offers: { some: { sourceId } } }).catch(() => 0)) revalidatePath("/", "layout"); });
+  return tally;
 }
 
 /** One item copied by hand from a program's page. */
 export async function addOffer(sourceId: string, _: FormState, form: FormData): Promise<FormState> {
   return run(async () => {
-    const { source, provider } = await programOf(sourceId);
-    const brand = required(form, "brand", "The brand", 80), name = required(form, "name", "The item's name");
-    if (!brandKey(brand)) throw new Problem("That brand name has no letters or numbers in it.");
-    const msrpCents = price(form, "msrp", "Retail price"), priceCents = price(form, "price", "Your price");
-    if (!msrpCents) throw new Problem("Retail price is missing.");
-    if (priceCents === null) throw new Problem("Your price is missing.");
-    if (priceCents > msrpCents) throw new Problem("Your price is higher than retail. Check both numbers.");
-    const giftable = checked(form, "giftable"), publish = checked(form, "publish"), ends = until(form, "until");
+    const ends = until(form, "until"), publish = checked(form, "publish");
     if (ends && ends <= new Date()) throw new Problem("That last day has already passed.");
-    const url = link(form, "url", "Link");
-    const { rows } = forProvider(provider, [{
-      row: 1, externalId: null, brand, name, msrpCents, priceCents, bps: null, confirmed: true, url, offerUrl: null, giftable, until: ends,
-      images: [], sizes: list(text(form, "sizes", 2000)), colors: list(text(form, "colors", 2000)), categories: [], description: "",
-    }]);
-    const known = await db.product.findFirst({ where: { name, brand: { matchKey: brandKey(brand) } }, select: { id: true } });
-    await applyProducts(rows, sourceId, publish);
-    const product = await db.product.findFirstOrThrow({ where: { name, brand: { matchKey: brandKey(brand) } }, select: { id: true, status: true } });
-    if (publish && rows[0].giftable && product.status === "DRAFT") await db.product.update({ where: { id: product.id }, data: { status: "ACTIVE", publishedAt: new Date() } });
-    await touch(sourceId);
-    if (!isPersonal(source.recipientPolicy)) return known ? "Updated." : "Added.";
-    if (!rows[0].giftable) return `${known ? "Updated" : "Added"}. The price is only for you.`;
-    return publish || product.status === "ACTIVE" ? `${known ? "Updated" : "Added"}, and in the shop at this price.` : `${known ? "Updated" : "Added"} as giftable. It isn't in the shop yet.`;
+    const { created } = await saveOffers(sourceId, [{ ...offerRow(form, 1, (k) => k), until: ends }], publish);
+    return `${created ? "Added" : "Updated"}${publish ? ", and in the shop" : ""}.`;
   });
 }
 
-/** The owner looked at one item again: its price, its giftable mark and when it ends. */
+/** Everything the owner kept from a pasted page, after looking it over. */
+export async function addOffers(sourceId: string, _: FormState, form: FormData): Promise<FormState> {
+  return run(async () => {
+    const picked = texts(form, "item", 5).filter((n) => /^\d{1,4}$/.test(n)).slice(0, 400);
+    if (!picked.length) throw new Problem("Choose at least one item.");
+    const rows = new Map<string, ProductRow>();
+    for (const n of picked) {
+      const row = { ...offerRow(form, Number(n) + 1, (k) => `${k}:${n}`), soldOut: checked(form, `soldOut:${n}`) }, key = `${brandKey(row.brand)}/${row.name.toLowerCase()}`;
+      if (rows.has(key)) throw new Problem(`${row.name} is listed twice. Uncheck one, or give them different names.`);
+      rows.set(key, row);
+    }
+    const publish = checked(form, "publish"), { created, updated } = await saveOffers(sourceId, [...rows.values()], publish);
+    return `${[created && `${created} added`, updated && `${updated} updated`].filter(Boolean).join(", ")}${publish ? ". They're in the shop." : "."}`;
+  });
+}
+
+/** The owner looked at one item again: its price, whether it's still there, and when the price ends. */
 export async function checkOffer(id: string, _: FormState, form: FormData): Promise<FormState> {
   return run(async () => {
-    const offer = await db.productOffer.findUniqueOrThrow({ where: { id }, include: { product: true, source: true } });
-    const priceCents = price(form, "price", "Your price"), ends = until(form, "until"), now = new Date();
+    const offer = await db.productOffer.findUniqueOrThrow({ where: { id }, include: { product: true } });
+    const priceCents = price(form, "price", "Your price"), ends = until(form, "until"), now = new Date(), p = offer.product;
     if (priceCents === null && offer.bps === null) throw new Problem("Your price is missing.");
-    if (priceCents !== null && priceCents > offer.product.msrpCents) throw new Problem("Your price is higher than retail. Check both numbers.");
+    if (priceCents !== null && priceCents > p.msrpCents) throw new Problem("Your price is higher than retail. Check both numbers.");
     if (ends && ends <= now) throw new Problem("That last day has already passed. Clear it, or choose a later one.");
-    const provider = providerFor(offer.source.slug);
-    const giftable = checked(form, "giftable") && (!provider || provider.gift === "item");
-    const publish = checked(form, "publish") && offer.product.status === "DRAFT" && (giftable || !isPersonal(offer.source.recipientPolicy));
+    const soldOut = checked(form, "soldOut"), publish = checked(form, "publish") && p.status === "DRAFT";
     await db.$transaction([
-      db.productOffer.update({ where: { id }, data: { priceCents, bps: priceCents === null ? offer.bps : null, confidence: "CONFIRMED", lastVerifiedAt: now, giftSeenAt: giftable ? now : null, expiresAt: ends } }),
+      db.productOffer.update({ where: { id }, data: { priceCents, bps: priceCents === null ? offer.bps : null, confidence: "CONFIRMED", lastVerifiedAt: now, expiresAt: ends } }),
       db.product.update({
-        where: { id: offer.productId },
-        data: { ...(publish ? { status: "ACTIVE" as const, publishedAt: offer.product.publishedAt ?? now } : {}), ...(giftable && offer.product.overrideCents === null ? { lastVerifiedAt: now } : {}) },
+        where: { id: p.id },
+        data: {
+          ...(publish ? { status: "ACTIVE" as const, publishedAt: p.publishedAt ?? now } : {}), ...(p.overrideCents === null ? { lastVerifiedAt: now } : {}),
+          ...(p.retailIds.length ? {} : soldOut ? { availability: "UNAVAILABLE" as const } : p.availability === "UNAVAILABLE" ? { availability: "UNKNOWN" as const } : {}),
+        },
       }),
       db.discountSource.update({ where: { id: offer.sourceId }, data: { refreshedAt: now } }),
     ]);
@@ -579,26 +595,6 @@ export async function checkOffer(id: string, _: FormState, form: FormData): Prom
 
 export async function removeOffer(id: string, _: FormState): Promise<FormState> {
   return run(async () => { await db.productOffer.delete({ where: { id } }); return "Removed. The item itself is still in Products."; });
-}
-
-/** A brand's friends-and-family event at a program: the one time its members may buy for others. */
-export async function saveEvent(sourceId: string, _: FormState, form: FormData): Promise<FormState> {
-  return run(async () => {
-    const { provider } = await programOf(sourceId);
-    if (provider && provider.gift !== "event") throw new Problem(`${provider.name} doesn't run events by brand.`);
-    const brand = required(form, "brand", "The brand", 80);
-    if (!brandKey(brand)) throw new Problem("That brand name has no letters or numbers in it.");
-    const { giftBps, giftUntil } = eventTerms(form, "rate", "until");
-    if (giftBps === null) throw new Problem("Add the event's discount.");
-    if (giftUntil! <= new Date()) throw new Problem("That last day has already passed.");
-    await applyBrands([{ row: 1, name: brand, websiteUrl: null, minBps: null, maxBps: null, confirmed: false, exclusions: "", giftBps, giftUntil }], sourceId);
-    await touch(sourceId);
-    return `Saved. ${brand} shows this price until the event ends.`;
-  });
-}
-
-export async function endEvent(id: string, _: FormState): Promise<FormState> {
-  return run(async () => { await db.brandOffer.update({ where: { id }, data: { giftBps: null, giftUntil: null } }); return "Ended."; });
 }
 
 // -------------------------------------------------------------- settings

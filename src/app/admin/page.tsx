@@ -12,12 +12,11 @@ import { plural } from "@/lib/text";
 
 export default async function Today() {
   const me = await requireAdmin();
-  const [open, requests, unsent, methods, unreviewed, real, customers, samples, paid, due] = await Promise.all([
+  const [open, requests, unsent, methods, real, customers, samples, paid, due] = await Promise.all([
     db.order.findMany({ where: { status: { in: ["REQUESTED", "CONFIRMED", "AWAITING_PAYMENT", "PAYMENT_RECEIVED", "ORDERED"] } }, include: { user: { select: { name: true } } }, orderBy: { createdAt: "asc" } }),
     db.itemRequest.findMany({ where: { status: "OPEN" }, include: { user: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 10 }),
     db.emailMessage.count({ where: { status: { not: "SENT" } } }),
     payMethods(),
-    db.discountSource.findMany({ where: { recipientPolicy: "UNREVIEWED", active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.product.count({ where: { isSample: false } }),
     db.user.count({ where: { role: "CUSTOMER", disabledAt: null } }),
     db.product.count({ where: { isSample: true } }),
@@ -35,11 +34,10 @@ export default async function Today() {
     if (o.status === "ORDERED") todo.push({ key: o.id, href, what: <>{order}<br /><span className="muted small">Waiting on tracking</span></>, go: "Add it" });
   }
   for (const r of requests) todo.push({ key: r.id, href: `/admin/requests#${r.id}`, what: <><strong>{r.title || "An item"}</strong><br /><span className="muted small">{r.user.name} asked if you can get this</span></>, go: "Answer" });
-  for (const d of due) todo.push({ key: d.id, href: `/admin/connections/${d.slug}`, what: <><strong>{plural(d.items, "item")} to check at {d.name}</strong><br /><span className="muted small">Prices and giftable marks there may have changed</span></>, go: "Check" });
+  for (const d of due) todo.push({ key: d.id, href: `/admin/connections/${d.slug}`, what: <><strong>{plural(d.items, "item")} to check at {d.name}</strong><br /><span className="muted small">Prices there may have changed</span></>, go: "Check" });
   if (unsent) todo.push({ key: "mail", href: "/admin/settings#email", what: <><strong>{plural(unsent, "email")} not sent</strong><br /><span className="muted small">{emailConfigured() ? "Something went wrong on the way out" : "Email isn't connected yet"}</span></>, go: "See why" });
 
   const setup = [
-    ...unreviewed.map((s) => ({ key: s.id, href: `/admin/sources/${s.id}`, what: `Read ${s.name}'s rules on buying for someone else`, note: "Until you do, orders that use it can't go ahead" })),
     ...(methods.some((m) => m.enabled) ? [] : [{ key: "pay", href: "/admin/settings#payments", what: "Add how you'd like to be paid", note: "Venmo, Zelle, Cash App or PayPal" }]),
     ...(real ? [] : [{ key: "real", href: "/admin/products/new", what: "Add your first real product", note: samples ? "Only samples are in the shop now" : "The shop is empty" }]),
     ...(customers ? [] : [{ key: "who", href: "/admin/people", what: "Invite your customer", note: "They get a private link to choose a password" }]),

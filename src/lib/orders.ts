@@ -7,7 +7,7 @@ import { queueEmail, type Draft } from "./email";
 import * as mail from "./email-templates";
 import { STATUS_LABEL } from "./order-status";
 import { priceOf, pricingInclude } from "./catalog";
-import { giftBasis, totals } from "./pricing";
+import { totals } from "./pricing";
 import { ownerInbox, payMethods } from "./settings";
 
 /** Problems a person can act on. Anything else is a bug and is thrown as one. */
@@ -109,36 +109,12 @@ async function lock(tx: Prisma.TransactionClient, number: number): Promise<FullO
 /** An ordinary purchase at the shop's own price, with no program behind it. */
 export const RETAIL = "retail";
 
-/** Which items their program lets the owner buy for someone else today, because of a giftable mark or a brand's event. */
-export async function giftableNow(tx: Prisma.TransactionClient, items: { id: string; productId: string | null; buyWith: string | null }[]): Promise<Set<string>> {
-  const products = new Map((await tx.product.findMany({ where: { id: { in: items.flatMap((i) => i.productId ?? []) } }, include: pricingInclude })).map((p) => [p.id, p]));
-  return new Set(items.filter((i) => {
-    const p = i.productId ? products.get(i.productId) : undefined;
-    const basis = p && giftBasis(p.offers.find((o) => o.sourceId === i.buyWith), p.brand.offers.find((o) => o.sourceId === i.buyWith), p.categories.map((c) => c.category.slug));
-    return basis === "item" || basis === "event";
-  }).map((i) => i.id));
-}
-
-/**
- * Stops an order that a program's rules don't clearly allow. Every item has to say
- * how it will be bought, and any program used has to have been marked as fine for
- * buying for someone else. A program that has since been deleted doesn't count.
- */
-async function assertMayBuy(tx: Prisma.TransactionClient, orderId: string): Promise<void> {
+/** Every item has to say how it will be bought, so its cost can be followed. */
+async function assertHowBought(tx: Prisma.TransactionClient, orderId: string): Promise<void> {
   const items = await tx.orderItem.findMany({ where: { orderId, removed: false }, orderBy: { sort: "asc" } });
-  const giftable = await giftableNow(tx, items);
-  const programs = new Map((await tx.discountSource.findMany({ where: { id: { in: items.flatMap((i) => i.buyWith ?? []) } } })).map((s) => [s.id, s]));
-  for (const i of items) {
-    if (i.buyWith === RETAIL) continue;
-    const program = i.buyWith ? programs.get(i.buyWith) : undefined;
-    if (!program) throw new OrderError(`Choose how you'll buy ${i.name} first.`);
-    if (program.recipientPolicy === "MEMBER_ONLY") throw new OrderError(`${program.name} is only for your own use, so ${i.name} can't be bought with it. Choose another way to buy it.`);
-    if (program.recipientPolicy === "GIFTABLE_ONLY") {
-      if (giftable.has(i.id)) continue;
-      throw new OrderError(`${program.name} only allows this for items it marks as giftable. Check ${i.name} there, then note it in Connections, or choose another way to buy it.`);
-    }
-    if (program.recipientPolicy !== "ALLOWED") throw new OrderError(`Read ${program.name}'s rules on buying for someone else first, then say what they allow in Programs.`);
-  }
+  const programs = new Set((await tx.discountSource.findMany({ where: { id: { in: items.flatMap((i) => i.buyWith ?? []) } }, select: { id: true } })).map((s) => s.id));
+  const open = items.find((i) => i.buyWith !== RETAIL && !programs.has(i.buyWith ?? ""));
+  if (open) throw new OrderError(`Choose how you'll buy ${open.name} first.`);
 }
 
 export interface Confirmation {
@@ -171,7 +147,7 @@ export async function confirmOrder(number: number, c: Confirmation): Promise<voi
       });
     }
     if (!kept) throw new OrderError("Every item is marked unavailable. Cancel the order instead.");
-    if (c.requestPayment) await assertMayBuy(tx, order.id);
+    if (c.requestPayment) await assertHowBought(tx, order.id);
     const status: OrderStatus = c.requestPayment ? "AWAITING_PAYMENT" : "CONFIRMED";
     await tx.order.update({
       where: { id: order.id },
@@ -216,7 +192,7 @@ export async function setStatus(number: number, status: OrderStatus, opts: { not
     const needsTotal: OrderStatus[] = ["AWAITING_PAYMENT", "PAYMENT_RECEIVED", "ORDERED", "SHIPPED", "DELIVERED"];
     if (needsTotal.includes(status) && order.confirmedTotal === null) throw new OrderError("Confirm the order's prices and total first.");
     // Once it has been bought, the record can still be corrected freely.
-    if (needsTotal.includes(status) && !["ORDERED", "SHIPPED", "DELIVERED"].includes(order.status)) await assertMayBuy(tx, order.id);
+    if (needsTotal.includes(status) && !["ORDERED", "SHIPPED", "DELIVERED"].includes(order.status)) await assertHowBought(tx, order.id);
     if (opts.shipment) await tx.shipment.create({ data: { orderId: order.id, ...opts.shipment } });
     if (status !== order.status || opts.note) {
       await tx.order.update({ where: { id: order.id }, data: { status, events: { create: { status: status === order.status ? null : status, text: opts.note } } } });

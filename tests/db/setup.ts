@@ -12,7 +12,7 @@ export async function world() {
   const owner = await db.user.create({ data: { name: "Olive", email: "olive@example.test", role: "ADMIN" } });
   const walt = await db.user.create({ data: { name: "Walt", email: "walt@example.test" } });
   const eve = await db.user.create({ data: { name: "Eve", email: "eve@example.test" } });
-  const source = await db.discountSource.create({ data: { slug: "p", name: "Secret Program", kind: "DIRECTORY", recipientPolicy: "ALLOWED", confidence: "CONFIRMED" } });
+  const source = await db.discountSource.create({ data: { slug: "p", name: "Secret Program", kind: "DIRECTORY", confidence: "CONFIRMED" } });
   const brand = await db.brand.create({ data: { slug: "b", matchKey: "b", name: "Brand" } });
   const coat = await db.product.create({ data: { slug: "coat", name: "Coat", brandId: brand.id, msrpCents: 20000, status: "ACTIVE", searchText: "brand coat", offers: { create: { sourceId: source.id, priceCents: 12000, confidence: "CONFIRMED" } }, variants: { create: [{ size: "M" }, { size: "L", availability: "UNAVAILABLE" }] } } });
   const cup = await db.product.create({ data: { slug: "cup", name: "Cup", brandId: brand.id, msrpCents: 3000, status: "ACTIVE", searchText: "brand cup" } });

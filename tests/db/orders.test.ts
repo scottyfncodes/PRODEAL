@@ -56,32 +56,7 @@ describe("placing an order", () => {
   });
 });
 
-describe("what a program allows", () => {
-  const policy = (recipientPolicy: "UNREVIEWED" | "ALLOWED" | "MEMBER_ONLY") => db.discountSource.updateMany({ data: { recipientPolicy } });
-  const force = (n: number, status: "AWAITING_PAYMENT" | "PAYMENT_RECEIVED" | "ORDERED" | "SHIPPED") => setStatus(n, status, { note: "", notify: false });
-
-  it("asks for no money until the rules are read", async () => {
-    const n = await place();
-    await policy("UNREVIEWED");
-    await expect(confirm(n)).rejects.toThrow("rules on buying for someone else");
-    expect((await read(n)).status).toBe("REQUESTED");
-    await confirm(n, { pay: false });
-    for (const s of ["AWAITING_PAYMENT", "PAYMENT_RECEIVED", "ORDERED", "SHIPPED"] as const) await expect(force(n, s)).rejects.toThrow("rules");
-    await policy("ALLOWED");
-    await confirm(n);
-    expect((await read(n)).status).toBe("AWAITING_PAYMENT");
-  });
-  it("won't mark it bought if a program turns out to be for the member only", async () => {
-    const n = await place();
-    await confirm(n);
-    await recordPayment(n, { method: "Venmo", cents: 28000, reference: "" });
-    await policy("MEMBER_ONLY");
-    await expect(force(n, "ORDERED")).rejects.toThrow("only for your own use");
-    await db.orderItem.updateMany({ data: { buyWith: "retail" } });
-    await force(n, "ORDERED");
-    await force(n, "SHIPPED");
-    expect((await read(n)).status).toBe("SHIPPED");
-  });
+describe("how each item is bought", () => {
   it("has to be told how each item is bought, even with a price set by hand or a deleted program", async () => {
     await db.product.update({ where: { id: w.coat.id }, data: { overrideCents: 11000 } });
     const n = await place(), order = await read(n);

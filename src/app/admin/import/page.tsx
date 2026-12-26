@@ -19,10 +19,10 @@ export default async function Import({ searchParams }: PageProps<"/admin/import"
       <section className="block invite">
         <h2>Columns it understands</h2>
         <dl className="facts">
-          <dt>Brands</dt><dd>brand, website, discount, discount_max, exclusions, confirmed, event_discount, event_until</dd>
-          <dt>Products</dt><dd>brand, name, msrp, price, discount, url, images, sizes, colors, categories, description, id, confirmed, giftable, until</dd>
+          <dt>Brands</dt><dd>brand, website, discount, discount_max, exclusions, confirmed</dd>
+          <dt>Products</dt><dd>brand, name, msrp, price, discount, url, images, sizes, colors, categories, description, id, confirmed, until</dd>
         </dl>
-        <p className="muted small">Put a | between several sizes, colors, images or categories. Say yes under confirmed only for prices you&rsquo;ve checked, and under giftable only for items the program marks that way. Dates look like 2027-01-31.</p>
+        <p className="muted small">Put a | between several sizes, colors, images or categories. Say yes under confirmed only for prices you&rsquo;ve checked. Dates look like 2027-01-31.</p>
       </section>
       {runs.length > 0 && <section className="block"><h2>Past imports</h2><ul className="rows" role="list">{runs.map((r) => <li className="row" key={r.id}><strong>{r.filename}</strong><span className="muted small">{day(r.createdAt)}: {r.created} new, {r.updated} updated{r.skipped > 0 && `, ${r.skipped} skipped or noted`}</span></li>)}</ul></section>}
     </>

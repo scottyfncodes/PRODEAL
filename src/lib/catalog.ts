@@ -1,6 +1,5 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
-import { isPersonal } from "./connections";
 import { db } from "./db";
 import { quote, type PriceState, type Quote } from "./pricing";
 import { photoOf } from "./text";
@@ -89,6 +88,20 @@ export async function cards(where: Prisma.ProductWhereInput, take?: number, orde
 
 // ------------------------------------------------------------------ shop
 
+const FAMILIES: [string, RegExp][] = [
+  ["Black", /\b(?:black|onyx|raven)\b/i], ["White", /\b(?:white|ivory|cream|bone|vanilla|gardenia)\b/i], ["Grey", /\b(?:gr[ae]y|charcoal|heather|asphalt|graphite|slate|silver|pearl|smoke[dy]?|anthracite|pavement|cloud|lead)\b/i],
+  ["Blue", /\b(?:blue|navy|teal|indigo|denim|sky|aqua|turquoise|dusk|cobalt|cyan)\b/i], ["Green", /\b(?:green|olive|moss|pine|forest|sage|mint|agave|fern|lime|thyme|juniper|cypress)\b/i],
+  ["Brown", /\b(?:brown|tan|khaki|taupe|chestnut|cocoa|coffee|cedar|bark|sand|stone|beige|camel|walnut|oak|dune|clay|soapstone|calacatta)\b/i],
+  ["Red", /\b(?:red|crimson|burgundy|maroon|cherry|brick|rust|lava)\b/i], ["Orange", /\b(?:orange|coral|apricot|mango|persimmon|ember)\b/i], ["Yellow", /\b(?:yellow|gold|mustard|lemon|pear)\b/i],
+  ["Pink", /\b(?:pink|rose|fuchsia|magenta|blush)\b/i], ["Purple", /\b(?:purple|violet|plum|lavender|lilac|mauve|orchid)\b/i],
+];
+/** Colors to filter by. Makers name them freely ("Agave Green/Asphalt Grey"), so they're gathered by the first plain color in the main one. */
+export function colorFamily(label: string): string {
+  const main = label.split(/[/|]/)[0], hits = FAMILIES.flatMap(([name, test]) => { const m = test.exec(main); return m ? [{ name, at: m.index }] : []; });
+  // The last word is the color itself: "Pine Green", "Rose Gold", "Stone Grey".
+  return hits.sort((a, b) => b.at - a.at)[0]?.name ?? "Other";
+}
+
 export const SORTS = { new: "Newest", savings: "Biggest savings", low: "Price, low to high", high: "Price, high to low", name: "Name" } as const;
 export type Sort = keyof typeof SORTS;
 export const PRICE_BANDS = [
@@ -105,6 +118,8 @@ export interface ShopQuery {
   brand: string[];
   size: string[];
   color: string[];
+  /** Whose: men's, women's, or everything. */
+  fit: "" | "men" | "women";
   price: string;
   savings: number;
   confirmed: boolean;
@@ -125,6 +140,7 @@ export function readShopQuery(params: Params): ShopQuery {
     brand: list("brand"),
     size: list("size"),
     color: list("color"),
+    fit: one("fit") === "men" ? "men" : one("fit") === "women" ? "women" : "",
     price: PRICE_BANDS.some((b) => b.id === one("price")) ? one("price") : "",
     savings: (SAVINGS_BANDS as readonly number[]).includes(savings) ? savings : 0,
     confirmed: one("confirmed") === "1",
@@ -141,17 +157,23 @@ export interface ShopResult {
   cards: Card[];
   total: number;
   pages: number;
-  facets: { activity: Facet[]; type: Facet[]; brand: Facet[]; size: Facet[]; color: Facet[] };
+  facets: { activity: Facet[]; type: Facet[]; brand: Facet[]; size: Facet[]; color: Facet[]; fits: boolean };
 }
 
-const SIZE_ORDER = ["XXS", "XS", "S", "S/M", "M", "M/L", "L", "L/XL", "XL", "XXL", "2XL", "3XL"];
+const SIZE_ORDER = ["3XS", "XXS", "XS", "S", "S/M", "M", "M/L", "L", "L/XL", "XL", "XXL", "2XL", "3XL", "4XL", "5XL", "1X", "2X", "3X", "4X"];
+const LENGTHS = ["Short", "Regular", "", "Tall", "Long"];
 export function compareSizes(a: string, b: string): number {
-  const ia = SIZE_ORDER.indexOf(a.toUpperCase()), ib = SIZE_ORDER.indexOf(b.toUpperCase());
-  if (ia >= 0 && ib >= 0) return ia - ib;
+  // "S Short" sits just before S.
+  const [sa, la = ""] = a.split(" "), [sb, lb = ""] = b.split(" ");
+  const ia = SIZE_ORDER.indexOf(sa.toUpperCase()), ib = SIZE_ORDER.indexOf(sb.toUpperCase());
+  if (ia >= 0 && ib >= 0) return ia - ib || LENGTHS.indexOf(la) - LENGTHS.indexOf(lb);
+  if (ia < 0 && LENGTHS.includes(a) && LENGTHS.includes(b)) return LENGTHS.indexOf(a) - LENGTHS.indexOf(b);
   if (ia >= 0) return -1;
   if (ib >= 0) return 1;
   return a.localeCompare(b, "en", { numeric: true });
 }
+
+const fitOf = (name: string): "men" | "women" | null => (/\bwomen['’]?s\b/i.test(name) ? "women" : /\bmen['’]?s\b/i.test(name) ? "men" : null);
 
 export async function shop(query: ShopQuery): Promise<ShopResult> {
   const chosen = query.category.length ? await db.category.findMany({ where: { slug: { in: query.category } }, select: { slug: true, kind: true } }) : [];
@@ -168,7 +190,7 @@ export async function shop(query: ShopQuery): Promise<ShopResult> {
     card: toCard(p, priceOf(p, now)),
     tags: p.categories.map((c) => c.category),
     sizes: new Set(p.variants.filter((v) => v.availability !== "UNAVAILABLE" && v.size).map((v) => v.size)),
-    colors: new Set(p.variants.filter((v) => v.availability !== "UNAVAILABLE" && v.color).map((v) => v.color)),
+    colors: new Set(p.variants.filter((v) => v.availability !== "UNAVAILABLE" && v.color).map((v) => colorFamily(v.color))),
   }));
   type Item = (typeof items)[number];
 
@@ -179,6 +201,8 @@ export async function shop(query: ShopQuery): Promise<ShopResult> {
     type: (i) => !types.length || i.tags.some((t) => types.includes(t.slug)),
     brand: (i) => !query.brand.length || query.brand.includes(i.card.brand.slug),
     size: (i) => !query.size.length || query.size.some((s) => i.sizes.has(s)),
+    // Something that isn't marked for either suits both.
+    fit: (i) => !query.fit || fitOf(i.card.name) !== (query.fit === "men" ? "women" : "men"),
     color: (i) => !query.color.length || query.color.some((c) => i.colors.has(c)),
     price: (i) => {
       if (!band) return true;
@@ -223,6 +247,7 @@ export async function shop(query: ShopQuery): Promise<ShopResult> {
       brand: tally("brand", (i) => [[i.card.brand.slug, i.card.brand.name]]).sort(byLabel),
       size: tally("size", (i) => [...i.sizes].map((s) => [s, s])).sort((a, b) => compareSizes(a.label, b.label)),
       color: tally("color", (i) => [...i.colors].map((c) => [c, c])).sort(byLabel),
+      fits: items.some((i) => fitOf(i.card.name) === "men") && items.some((i) => fitOf(i.card.name) === "women"),
     },
   };
 }
@@ -237,6 +262,8 @@ export interface ProductView extends Card {
   categories: { slug: string; name: string }[];
   availability: "UNKNOWN" | "AVAILABLE" | "UNAVAILABLE";
   verifiedAt: Date | null;
+  /** For an item kept current from the brand's own store: when it was last looked at, and today's price there if it's on sale. */
+  live: { at: Date; saleCents: number | null } | null;
 }
 
 export async function productView(slug: string): Promise<ProductView | null> {
@@ -254,6 +281,7 @@ export async function productView(slug: string): Promise<ProductView | null> {
     categories: p.categories.map((c) => ({ slug: c.category.slug, name: c.category.name })),
     availability: p.availability,
     verifiedAt: p.lastVerifiedAt,
+    live: p.retailIds.length && p.retailAt ? { at: p.retailAt, saleCents: p.retailSaleCents } : null,
   };
 }
 
@@ -290,20 +318,15 @@ export function brandRate(offers: Prisma.BrandOfferGetPayload<{ include: { sourc
   return q.cents === null ? null : q.savingsBps;
 }
 
-/** A brand known only through the owner's personal discounts is the owner's business until something from it can be offered. */
-function isOffered(b: Prisma.BrandGetPayload<{ include: typeof brandWithOffers }>): boolean {
-  return b._count.products > 0 || !b.offers.length || b.offers.some((o) => !isPersonal(o.source.recipientPolicy)) || brandRate(b.offers) !== null;
-}
-
-/** The only way a shopper's page looks brands up, so one that is just the owner's can't slip through. */
+/** The only way a shopper's page looks brands up. */
 export async function brandDirectory(where: Prisma.BrandWhereInput = {}): Promise<BrandCard[]> {
   const rows = await db.brand.findMany({ where: { AND: [{ hidden: false }, where] }, include: brandWithOffers, orderBy: { name: "asc" } });
-  return rows.filter(isOffered).map((b) => ({ slug: b.slug, name: b.name, products: b._count.products, bps: brandRate(b.offers), isSample: b.isSample }));
+  return rows.map((b) => ({ slug: b.slug, name: b.name, products: b._count.products, bps: brandRate(b.offers), isSample: b.isSample }));
 }
 
 export async function brandView(slug: string) {
   const b = await db.brand.findFirst({ where: { slug, hidden: false }, include: brandWithOffers });
-  if (!b || !isOffered(b)) return null;
+  if (!b) return null;
   return { id: b.id, slug: b.slug, name: b.name, blurb: b.blurb, websiteUrl: b.websiteUrl, products: b._count.products, bps: brandRate(b.offers), isSample: b.isSample };
 }
 

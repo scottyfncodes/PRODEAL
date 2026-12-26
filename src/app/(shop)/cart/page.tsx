@@ -7,11 +7,13 @@ import { Sums } from "@/components/Sums";
 import { requireUser } from "@/lib/auth";
 import { cartOf } from "@/lib/catalog";
 import { cartTotals } from "@/lib/pricing";
+import { freshenQuietly } from "@/lib/retail-sync";
 
 export const metadata: Metadata = { title: "Cart" };
 
 export default async function Cart() {
   const me = await requireUser();
+  await freshenQuietly({ cartItems: { some: { userId: me.id } } });
   const lines = await cartOf(me.id);
   if (!lines.length) {
     return (

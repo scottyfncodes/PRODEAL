@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brandsForProvider, forProvider, providerFor } from "@/lib/connections";
+import { forProvider, providerFor } from "@/lib/connections";
 import { parseCsv, parseImport } from "@/lib/import-parse";
 
 describe("spreadsheets", () => {
@@ -42,26 +42,15 @@ describe("products", () => {
 });
 
 describe("lists from a member program", () => {
-  const ev = providerFor("expertvoice"), op = providerFor("outdoor-prolink");
+  const ev = providerFor("expertvoice");
   const rows = (text: string) => parseImport(text, "products").products;
-  it("reads giftable marks and end dates, and says nothing when the list doesn't", () => {
-    expect(rows("brand,name,msrp,price,giftable,until\nA,Hat,50,30,yes,1/31/2027\nA,Cap,50,30,no,")).toMatchObject([{ giftable: true, until: new Date("2027-02-01T07:00:00Z") }, { giftable: false, until: null }]);
-    expect(rows("brand,name,msrp\nA,Hat,50")[0].giftable).toBeNull();
+  it("reads end dates", () => {
+    expect(rows("brand,name,msrp,price,until\nA,Hat,50,30,1/31/2027\nA,Cap,50,30,")).toMatchObject([{ until: new Date("2027-02-01T07:00:00Z") }, { until: null }]);
     expect(parseImport("brand,name,msrp,until\nA,Hat,50,2027-02-31", "products")).toMatchObject({ products: [], issues: [{ row: 2 }] });
   });
   it("keeps the program's links with the owner and leaves its photos behind", () => {
     const r = forProvider(ev, rows("brand,name,msrp,url,images\nA,Hat,50,https://www.expertvoice.com/product/1,https://cdn.expertvoice.com/a.jpg|https://brand.example/a.jpg\nA,Cap,50,https://notexpertvoice.com/x,"));
     expect(r.rows).toMatchObject([{ url: null, offerUrl: "https://www.expertvoice.com/product/1", images: ["https://brand.example/a.jpg"] }, { url: "https://notexpertvoice.com/x", offerUrl: null }]);
     expect(r.issues).toHaveLength(1);
-  });
-  it("won't call an item giftable where the program doesn't", () => {
-    for (const p of [op, providerFor("the-north-face")]) expect(forProvider(p, rows("brand,name,msrp,giftable\nA,Hat,50,yes"))).toMatchObject({ rows: [{ giftable: false }], issues: [{ row: 2 }] });
-    expect(forProvider(ev, rows("brand,name,msrp,giftable\nA,Hat,50,yes")).rows[0].giftable).toBe(true);
-  });
-  it("takes a brand's event only from a program that has them, and only with a last day", () => {
-    const { brands } = parseImport("brand,event_discount,event_until\nA,30,2027-05-31", "brands");
-    expect(brandsForProvider(op, brands).rows[0]).toMatchObject({ giftBps: 3000 });
-    expect(brandsForProvider(ev, brands)).toMatchObject({ rows: [{ giftBps: null, giftUntil: null }], issues: [{ row: 2 }] });
-    expect(parseImport("brand,event_discount\nA,30", "brands")).toMatchObject({ brands: [], issues: [{ row: 2 }] });
   });
 });

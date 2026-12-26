@@ -56,7 +56,7 @@ it("takes the samples out without touching real gear", async () => {
 it("reports a price change only between two confirmed prices", async () => {
   await db.wishlistItem.createMany({ data: [{ userId: w.walt.id, productId: w.coat.id, savedCents: 14000, savedConfirmed: true }] });
   expect(await wishlistOf(w.walt.id)).toMatchObject([{ changedCents: -2000 }]);
-  await db.discountSource.update({ where: { id: w.source.id }, data: { recipientPolicy: "UNREVIEWED" } });
+  await db.productOffer.updateMany({ data: { confidence: "REPORTED" } });
   expect(await wishlistOf(w.walt.id)).toMatchObject([{ changedCents: 0, card: { price: { state: "ESTIMATED" } } }]);
 });
 

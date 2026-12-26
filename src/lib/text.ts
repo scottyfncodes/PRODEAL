@@ -94,3 +94,11 @@ export function throughDay(raw: string): Date | null {
 
 /** An expiry as a date field's value. Expiries are stored as the start of the following day. */
 export const lastDay = (d: Date | null) => (d ? new Date(d.getTime() - 864e5).toISOString().slice(0, 10) : "");
+
+/** How long ago, while that's still the useful way to say it. After a day, the date. */
+export function ago(d: Date, now = new Date()): string {
+  const minutes = Math.floor((now.getTime() - d.getTime()) / 60_000);
+  if (minutes < 2) return "just now";
+  if (minutes < 60) return `${minutes} minutes ago`;
+  return minutes < 24 * 60 ? `${plural(Math.floor(minutes / 60), "hour")} ago` : day(d);
+}

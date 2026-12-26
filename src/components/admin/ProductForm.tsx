@@ -2,11 +2,10 @@ import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { deleteProduct, saveProduct } from "@/app/actions/admin";
 import { compareSizes, pricingInclude, priceOf, readSpecs } from "@/lib/catalog";
-import { providerFor } from "@/lib/connections";
 import { db } from "@/lib/db";
 import { money, moneyInput, percent } from "@/lib/money";
 import type { Rejection } from "@/lib/pricing";
-import { day, lastDay } from "@/lib/text";
+import { ago, day, lastDay } from "@/lib/text";
 import { ActionForm } from "../forms";
 import { PhotoField } from "./PhotoField";
 
@@ -20,7 +19,7 @@ export const editInclude = {
 type Editing = Prisma.ProductGetPayload<{ include: typeof editInclude }>;
 
 const WHY: Record<Rejection["why"], string> = {
-  inactive: "turned off", expired: "expired", "member-only": "only for your own use", "not-giftable": "not marked giftable, so only for you", "gift-unchecked": "giftable mark needs another look", excluded: "excluded", "no-rate": "no discount entered", "above-retail": "not below retail",
+  inactive: "turned off", expired: "expired", excluded: "excluded", "no-rate": "no discount entered", "above-retail": "not below retail",
 };
 
 export interface Prefill { request?: string; url?: string; name?: string; brand?: string; msrp?: string; sizes?: string; colors?: string }
@@ -43,11 +42,11 @@ export async function ProductForm({ product: p, prefill = {} }: { product?: Edit
     <>
       {price && (
         <p className="notice price-now">
-          {price.cents === null ? `No discount yet, so the shop shows ${money(p.msrpCents)} retail.` : `The shop shows ${money(price.cents)}, ${price.state === "CONFIRMED" ? "confirmed" : "as an estimate"} (${percent(Math.round(price.savingsBps / 100) * 100)} off), from ${price.sourceName === "Your price" ? "the price you set" : price.sourceName}.`}
-          {price.needsReview && " It stays an estimate until you've read that program's rules."}
+          {price.cents === null ? `No discount yet, so the shop shows ${money(p.msrpCents)} retail.` : `The shop shows ${money(price.cents)}, ${price.state === "CONFIRMED" ? "verified" : "as an estimate"} (${percent(Math.round(price.savingsBps / 100) * 100)} off), from ${price.sourceName === "Your price" ? "the price you set" : price.sourceName}.`}
           {price.rejected.length > 0 && ` Not used: ${price.rejected.map((r) => `${r.sourceName} (${WHY[r.why]})`).join(", ")}.`}
         </p>
       )}
+      {p && p.retailIds.length > 0 && <p className="notice price-now">Kept current from its public store{p.retailAt && `, last checked ${ago(p.retailAt)}`}. Retail price, sizes, colors and stock follow the store, so a change to them here won&rsquo;t last. <a className="link" href={`/admin/products/${p.id}/store`} target="_blank" rel="noopener noreferrer">Open it at the store</a></p>}
       <ActionForm action={saveProduct.bind(null, p?.id ?? null)} submit={p ? "Save" : "Add product"} busy="Saving" className="form product-form">
         {prefill.request && <input type="hidden" name="request" value={prefill.request} />}
         <label className="field"><span>Link to it at the brand or shop</span><input name="sourceUrl" type="url" inputMode="url" placeholder="https://" defaultValue={p?.sourceUrl ?? prefill.url ?? ""} /></label>
@@ -59,7 +58,7 @@ export async function ProductForm({ product: p, prefill = {} }: { product?: Edit
           <label className="field"><span>Retail price</span><input name="msrp" type="text" inputMode="decimal" required defaultValue={p ? moneyInput(p.msrpCents) : (prefill.msrp ?? "")} /></label>
           <label className="field"><span>Your set price</span><input name="override" type="text" inputMode="decimal" placeholder="Optional" defaultValue={moneyInput(p?.overrideCents)} aria-describedby="set-hint" /></label>
         </div>
-        <p className="muted small" id="set-hint">A set price beats every program and shows as confirmed. Leave it empty to let the programs below decide.</p>
+        <p className="muted small" id="set-hint">A set price beats every program and shows as verified. Leave it empty to let the programs below decide.</p>
         <div className="row2">
           <label className="field"><span>In the shop?</span><select name="status" defaultValue={p?.status ?? "ACTIVE"}><option value="ACTIVE">Yes, show it</option><option value="DRAFT">Not yet</option><option value="ARCHIVED">Put away</option></select></label>
           <label className="field"><span>Stock</span><select name="availability" defaultValue={p?.availability ?? "UNKNOWN"}><option value="UNKNOWN">Not checked</option><option value="AVAILABLE">Available</option><option value="UNAVAILABLE">Not available</option></select></label>
@@ -79,7 +78,6 @@ export async function ProductForm({ product: p, prefill = {} }: { product?: Edit
                   </div>
                   <label className="field"><span>Good through</span><input name={`offerUntil:${s.id}`} type="date" defaultValue={lastDay(o?.expiresAt ?? null)} /></label>
                   <label className="check"><input type="checkbox" name={`offerConfirmed:${s.id}`} defaultChecked={o?.confidence === "CONFIRMED"} />I checked this price at the source</label>
-                  {s.recipientPolicy === "GIFTABLE_ONLY" && providerFor(s.slug)?.gift !== "event" && <><input type="hidden" name={`offerGift:${s.id}`} value="1" /><label className="check"><input type="checkbox" name={`offerGiftable:${s.id}`} defaultChecked={Boolean(o?.giftSeenAt)} />It&rsquo;s marked giftable{o?.giftSeenAt && <span className="muted small">Seen {day(o.giftSeenAt)}</span>}</label></>}
                   <label className="check"><input type="checkbox" name={`offerExcluded:${s.id}`} defaultChecked={o?.excluded} />This program excludes it</label>
                 </fieldset>
               );

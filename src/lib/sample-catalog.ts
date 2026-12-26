@@ -63,7 +63,7 @@ export async function loadSamples(db: PrismaClient): Promise<number> {
   return db.$transaction(async (tx: Prisma.TransactionClient) => {
     const now = new Date();
     const source = await tx.discountSource.create({
-      data: { slug: SOURCE, name: "Sample program", kind: "DIRECTORY", confidence: "CONFIRMED", recipientPolicy: "ALLOWED", notes: "Not a real program. It prices the sample catalog and goes when the samples do.", lastVerifiedAt: now },
+      data: { slug: SOURCE, name: "Sample program", kind: "DIRECTORY", confidence: "CONFIRMED", notes: "Not a real program. It prices the sample catalog and goes when the samples do.", lastVerifiedAt: now },
     });
     const brands = new Map<string, string>();
     for (const b of BRANDS) {

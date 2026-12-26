@@ -223,8 +223,8 @@ main:has(.finder:last-child) + .foot { border-top: 0; margin-top: 0; }
 .shop-tools .btn svg { flex: none; }
 @media (max-width: 359px) { .shop-tools p { display: none; } }
 .shop-tools p { white-space: nowrap; margin-right: auto; }
-.shop-tools label { min-width: 0; }
-.shop-tools select { max-width: min(158px, 100%); text-overflow: ellipsis; min-height: 44px; padding-block: 8px; width: auto; font-size: 16px; background-color: transparent; border-color: var(--rule); }
+.shop-tools label { min-width: 0; max-width: 158px; }
+.shop-tools select { text-overflow: ellipsis; min-height: 44px; padding-block: 8px; width: 100%; font-size: 16px; background-color: transparent; border-color: var(--rule); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .chip { min-height: 44px; display: inline-flex; align-items: center; gap: 9px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 22px; font-size: 15px; background: var(--snow); }
 .chip svg { width: 10px; }

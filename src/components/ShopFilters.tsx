@@ -48,6 +48,7 @@ function Fields({ facets, query }: Props) {
   const has = (list: Facet[], chosen: string[]) => list.some((f) => chosen.includes(f.value));
   return (
     <>
+      {facets.fits && group("Made for", <>{[["", "Everyone"], ["men", "Men"], ["women", "Women"]].map(([v, l]) => <label className="check" key={v}><input type="radio" name="fit" value={v} defaultChecked={query.fit === v} />{l}</label>)}</>, true)}
       {facets.activity.length > 0 && group("Activity", <Checks name="category" items={facets.activity} chosen={query.category} />, true)}
       {facets.type.length > 0 && group("Type", <Checks name="category" items={facets.type} chosen={query.category} />, has(facets.type, query.category))}
       {facets.brand.length > 0 && group("Brand", <Checks name="brand" items={facets.brand} chosen={query.brand} />, query.brand.length > 0)}
@@ -56,13 +57,13 @@ function Fields({ facets, query }: Props) {
       {group("Price", <>{[["", "Any price"], ...BANDS].map(([v, l]) => <label className="check" key={v}><input type="radio" name="price" value={v} defaultChecked={query.price === v} />{l}</label>)}</>, query.price !== "")}
       {group("Savings", <>
         {[0, 30, 40, 50].map((v) => <label className="check" key={v}><input type="radio" name="savings" value={v || ""} defaultChecked={query.savings === v} />{v ? `${v}% off or more` : "Any"}</label>)}
-        <label className="check"><input type="checkbox" name="confirmed" value="1" defaultChecked={query.confirmed} />Confirmed prices only</label>
+        <label className="check"><input type="checkbox" name="confirmed" value="1" defaultChecked={query.confirmed} />Verified prices only</label>
       </>, query.savings > 0 || query.confirmed)}
     </>
   );
 }
 
-const keyOf = (q: ShopQuery) => JSON.stringify([q.category, q.brand, q.size, q.color, q.price, q.savings, q.confirmed]);
+const keyOf = (q: ShopQuery) => JSON.stringify([q.category, q.brand, q.size, q.color, q.fit, q.price, q.savings, q.confirmed]);
 
 export function FilterPanel(props: Props) {
   const apply = useApply();

@@ -14,6 +14,12 @@ export interface Listing {
   sizes: string[];
 }
 
+/** One item from a page of many. The owner looks each one over before it's saved. */
+export interface PageItem extends Listing {
+  /** Marked sold out. "maybe" when the mark sits between two items. */
+  soldOut: boolean | "maybe";
+}
+
 /** "The North Face Mens 1996 Jacket" split into a brand on file and the rest, when one matches. */
 export function splitBrand(title: string, brands: string[]): { brand: string; name: string } {
   const words = title.trim().split(/\s+/), known = new Map(brands.map((b) => [brandKey(b), b]));
@@ -32,14 +38,18 @@ const OTHER_AFTER = /^\s*(off\b|shipping|credit|or more|\+|per month|\/mo)/i;
 
 function prices(text: string): { msrpCents: number | null; priceCents: number | null; at: number } {
   const none = { msrpCents: null, priceCents: null, at: -1 };
-  const found: { cents: number; kind: "retail" | "yours" | ""; at: number }[] = [];
-  let last = 0;
+  const found: { cents: number; kind: "retail" | "yours" | ""; at: number; end: number }[] = [];
+  let last = 0, prior = -1;
   for (const m of text.matchAll(/\$\s?(\d[\d,]*(?:\.\d{2})?)/g)) {
     const at = m.index, before = text.slice(Math.max(last, at - 40), at).split("\n").slice(-2).join("\n");
-    last = at + m[0].length;
+    // "$120 - $140" is a range, which says neither price.
+    const range = prior >= 0 && /^\s*(?:-|\u2013|\u2014|to)\s*$/i.test(text.slice(prior, at));
+    if (range && found.at(-1)?.end === prior) found.pop();
+    last = prior = at + m[0].length;
+    if (range) continue;
     const cents = parseMoney(m[1]);
     if (!cents || OTHER_BEFORE.test(before) || OTHER_AFTER.test(text.slice(last, last + 14))) continue;
-    found.push({ cents, kind: RETAIL.test(before) ? "retail" : YOURS.test(before) ? "yours" : "", at });
+    found.push({ cents, kind: RETAIL.test(before) ? "retail" : YOURS.test(before) ? "yours" : "", at, end: last });
   }
   if (!found.length) return none;
   const one = (kind: string) => { const all = new Set(found.filter((f) => f.kind === kind).map((f) => f.cents)); return all.size === 1 ? [...all][0] : null; };
@@ -51,7 +61,16 @@ function prices(text: string): { msrpCents: number | null; priceCents: number | 
 }
 
 const SIZE = /^(?:xxs|xs|s|m|l|xl|xxl|xxxl|[2-5]xl|one size|os|\d{1,2}(?:\.5)?)$/i;
-const NOT_A_NAME = /^(?:home|shop|menu|search|cart|sign (?:in|out)|new|sale|giftable|free shipping|in stock|sold out|add to cart|quick view|details|description|overview|reviews?|price|share|back|brands?|deals?|favorites?)$/i;
+const NOT_A_NAME = /^(?:home|shop|menu|search|cart|sign (?:in|out)|new|sale|giftable|free shipping|in stock|sold out|add to cart|quick view|details|description|overview|reviews?|price|share|back|brands?|deals?|favorites?|new arrivals?|best sellers?|limited|clearance|low stock|out of stock|unavailable|compare|see (?:details|more|options)|view (?:details|item|product|all)|shop now|buy now|wish ?list|save|save for later|more colors?|select options)$/i;
+const SOLD_OUT = /^(?:sold out|out of stock|unavailable|currently unavailable|not available)[.!]?$/i;
+
+/** Whether a line could be what an item is called. */
+function couldName(line: string): boolean {
+  if (line.length < 4 || line.length > 120 || line.includes("$") || !/[a-z]{3}/i.test(line) || NOT_A_NAME.test(line)) return false;
+  if (/^(?:your|pro|expert|member|sale|deal) price/i.test(line) || (RETAIL.test(line) && line.split(/\s+/).length < 3)) return false;
+  if (/^(?:you save|save|saving|up to|extra|free|only|ends|\d+\s*%|\+?\d+ (?:more|colors?|sizes?|left|options?))\b/i.test(line)) return false;
+  return !/^[\d.,\s()/]*(?:reviews?|ratings?|stars?)?$/i.test(line) && !/\d\s*(?:reviews?|ratings?|stars?)\b/i.test(line);
+}
 
 export function readListing(input: string, brands: string[]): Listing {
   const text = input.slice(0, 20_000).replace(/\r/g, ""), { msrpCents, priceCents, at } = prices(text);
@@ -62,8 +81,7 @@ export function readListing(input: string, brands: string[]): Listing {
   for (const line of above.reverse()) {
     const own = known.get(brandKey(line));
     if (own) { brand ||= own; if (name) break; continue; }
-    if (name || line.length < 4 || line.length > 120 || line.includes("$") || !/[a-z]{3}/i.test(line) || NOT_A_NAME.test(line)) continue;
-    if (RETAIL.test(line) && line.split(/\s+/).length < 3 || /^(?:your|pro|expert|member) price/i.test(line) || /^[\d.,\s()/]*(?:reviews?|ratings?|stars?)?$/i.test(line) || /\d\s*(?:reviews?|ratings?|stars?)\b/i.test(line)) continue;
+    if (name || !couldName(line)) continue;
     const split = splitBrand(line, brands);
     name = split.name;
     if (split.brand) { brand = split.brand; break; }
@@ -79,4 +97,47 @@ export function readListing(input: string, brands: string[]): Listing {
     }
   }
   return { brand, name, msrpCents, priceCents, sizes: [...new Set(sizes)] };
+}
+
+/**
+ * Reads a whole page of items: a brand's page, search results or a sale. Each
+ * item ends with its prices, so the lines between one item's prices and the
+ * next one's belong to the next.
+ */
+export function readPage(input: string, brands: string[]): PageItem[] {
+  const lines = input.slice(0, 400_000).replace(/\r/g, "").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const known = new Map(brands.map((b) => [brandKey(b), b]));
+  const priced = (l: string) => /\$\s?\d/.test(l) && prices(l).at >= 0;
+  const parts: { head: string[]; body: string[] }[] = [];
+  let head: string[] = [], body: string[] = [];
+  for (const line of lines) {
+    if (priced(line)) {
+      // "Wool Hat $40 $22" carries its name in front of its price.
+      const name = line.slice(0, line.indexOf("$")).trim();
+      if (body.length && couldName(name) && !RETAIL.test(name) && !YOURS.test(name)) { parts.push({ head, body }); head = []; body = []; }
+      body.push(line);
+    } else if (body.length && (couldName(line) || known.has(brandKey(line)))) {
+      parts.push({ head, body }); head = [line]; body = [];
+    } else if (body.length) body.push(line);
+    else head.push(line);
+  }
+  if (body.length) parts.push({ head, body });
+
+  // A line that sits over the names again and again is the brand, on file or not.
+  const over = new Map<string, number>();
+  const items = parts.slice(0, 400).map(({ head, body }) => {
+    const l = readListing([...head.slice(-12), ...body].join("\n"), brands), at = head.findLastIndex((h) => h.endsWith(l.name) && l.name !== "");
+    const above = !l.brand && at > 0 && couldName(head[at - 1]) && head[at - 1].split(" ").length <= 4 ? head[at - 1] : "";
+    if (above) over.set(above, (over.get(above) ?? 0) + 1);
+    return { l, above, inside: head.slice(at + 1).some((h) => SOLD_OUT.test(h)), before: head.slice(0, Math.max(at, 0)).some((h) => SOLD_OUT.test(h)), after: body.some((h) => SOLD_OUT.test(h)) };
+  });
+  const seen = new Set<string>();
+  return items.flatMap(({ l, above, inside, before, after }, i) => {
+    const brand = l.brand || ((over.get(above) ?? 0) > 1 ? above : ""), key = `${brandKey(brand)}/${l.name.toLowerCase()}`;
+    if (!l.name || (l.msrpCents === null && l.priceCents === null) || seen.has(key)) return [];
+    seen.add(key);
+    // After one item's prices and above the next one's name, a mark could be either's.
+    const maybe = (after && i < items.length - 1) || (before && i > 0);
+    return [{ ...l, brand, sizes: [], soldOut: inside || (after && i === items.length - 1) || (before && i === 0) ? true : maybe ? "maybe" as const : false }];
+  });
 }

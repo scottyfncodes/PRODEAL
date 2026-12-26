@@ -6,7 +6,6 @@ import { percent } from "@/lib/money";
 import { plural } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Discount programs" };
-const POLICY = { UNREVIEWED: "Rules not read yet, so orders wait", ALLOWED: "Fine to buy for others", GIFTABLE_ONLY: "Giftable items and brand events only", MEMBER_ONLY: "Only for you, so never offered" };
 
 export default async function Sources() {
   await requireAdmin();
@@ -18,7 +17,7 @@ export default async function Sources() {
       <ul className="rows" role="list">
         {sources.map((s) => (
           <li key={s.id}><Link className="row split-row" href={`/admin/sources/${s.id}`}>
-            <span><strong>{s.name}</strong>{!s.active && <span className="muted"> (off)</span>}<br /><span className="muted small">{plural(s._count.brandOffers, "brand")} here{s.reportedBrandCount ? `, of about ${s.reportedBrandCount.toLocaleString("en-US")} it lists` : ""}</span><br /><span className={`small ${s.recipientPolicy === "UNREVIEWED" ? "gone" : "muted"}`}>{POLICY[s.recipientPolicy]}</span></span>
+            <span><strong>{s.name}</strong>{!s.active && <span className="muted"> (off)</span>}<br /><span className="muted small">{plural(s._count.brandOffers, "brand")} here{s.reportedBrandCount ? `, of about ${s.reportedBrandCount.toLocaleString("en-US")} it lists` : ""}</span></span>
             <span className="end num">{s.defaultBps ? `${percent(s.defaultBps)} off` : <span className="muted small">Varies</span>}</span>
           </Link></li>
         ))}

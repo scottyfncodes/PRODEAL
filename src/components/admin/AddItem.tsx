@@ -7,9 +7,9 @@ import { readListing } from "@/lib/listing";
 import { moneyInput } from "@/lib/money";
 
 /** One item from a program, typed in or filled from what the owner copied. The copied text stays in the browser: only the fields are sent. */
-export function AddItem({ action, brands, prefill, sharing }: {
+export function AddItem({ action, brands, prefill }: {
   action: (state: FormState, form: FormData) => Promise<FormState>; brands: string[];
-  prefill: { url: string; brand: string; name: string }; sharing: "tagged" | "open" | "private";
+  prefill: { url: string; brand: string; name: string };
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState("");
@@ -43,12 +43,7 @@ export function AddItem({ action, brands, prefill, sharing }: {
           <label className="field"><span>Colors</span><input name="colors" type="text" placeholder="Black, Pine" /></label>
         </div>
         <label className="field"><span>Last day, if it ends</span><input name="until" type="date" /></label>
-        {sharing === "tagged" ? (
-          <div>
-            <label className="check"><input type="checkbox" name="giftable" />It has the Giftable tag</label>
-            <label className="check"><input type="checkbox" name="publish" />If it&rsquo;s giftable, put it in the shop</label>
-          </div>
-        ) : sharing === "private" ? <p className="muted small">This price stays with you. It never shows in the shop.</p> : <label className="check"><input type="checkbox" name="publish" />Put it in the shop</label>}
+        <label className="check"><input type="checkbox" name="publish" defaultChecked />Put it in the shop</label>
       </ActionForm>
     </div>
   );

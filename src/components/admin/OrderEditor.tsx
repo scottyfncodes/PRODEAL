@@ -12,7 +12,7 @@ import { BuyWith, type Program } from "./BuyWith";
 type Order = Pick<FullOrder, "items" | "shippingCents" | "taxCents" | "message" | "status">;
 
 /** Final prices, item by item, with the total kept in view as they're typed. */
-export function OrderEditor({ order, programs, action }: { order: Order; programs: Program[]; action: (s: FormState, f: FormData) => Promise<FormState> }) {
+export function OrderEditor({ order, live, programs, action }: { order: Order; live: Set<string>; programs: Program[]; action: (s: FormState, f: FormData) => Promise<FormState> }) {
   const [state, run, pending] = useActionState(action, {});
   const [rows, setRows] = useState(() => order.items.map((i) => ({ id: i.id, price: moneyInput(i.finalCents ?? i.quotedCents), cost: moneyInput(i.costCents), quantity: String(i.quantity), removed: i.removed })));
   const [shipping, setShipping] = useState(moneyInput(order.shippingCents)), [tax, setTax] = useState(moneyInput(order.taxCents));
@@ -38,6 +38,7 @@ export function OrderEditor({ order, programs, action }: { order: Order; program
                   <p className="muted">{[i.brandName, i.color, i.size && `Size ${i.size}`].filter(Boolean).join(", ")}</p>
                   <p className="muted num">Retail {moneyExact(i.msrpCents)}{i.quotedCents !== null && `, ${i.quotedState === "CONFIRMED" ? "quoted" : "estimated"} ${moneyExact(i.quotedCents)}`}{i.sourceName && ` from ${i.sourceName}`}</p>
                   {i.sourceUrl && <a className="link" href={i.sourceUrl} target="_blank" rel="noopener noreferrer">{hostOf(i.sourceUrl)}</a>}
+                  {i.productId && live.has(i.productId) && <a className="link" href={`/admin/products/${i.productId}/store`} target="_blank" rel="noopener noreferrer">Open it at the store</a>}
                 </div>
               </div>
               <div className="fields">

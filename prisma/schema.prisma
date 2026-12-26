@@ -208,6 +208,13 @@ model Product {
   /// Lowercased name, brand and categories for search.
   searchText     String              @default("")
   lastVerifiedAt DateTime?
+  /// Its public listings at The North Face, when it's kept current from there. Empty for everything else.
+  retailIds      String[]            @default([])
+  /// What the store charges anyone today, while it is less than msrpCents.
+  retailSaleCents Int?
+  retailAt       DateTime?
+  /// When a lookup was last started, so visitors don't all ask at once.
+  retailTriedAt  DateTime?
   publishedAt    DateTime?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt

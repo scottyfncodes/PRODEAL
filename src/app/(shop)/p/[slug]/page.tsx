@@ -9,9 +9,11 @@ import { ProductOptions } from "@/components/ProductOptions";
 import { requireUser } from "@/lib/auth";
 import { compareSizes, productView, related, savedIds, type ProductView } from "@/lib/catalog";
 import { money, percent } from "@/lib/money";
-import { day } from "@/lib/text";
+import { freshenQuietly, HOUR } from "@/lib/retail-sync";
+import { ago, day } from "@/lib/text";
 
-const load = cache(productView);
+/** An item kept current from its store is looked at again on the way in, if it's been a while. */
+const load = cache(async (slug: string) => { await freshenQuietly({ slug }); return productView(slug); });
 
 export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Promise<Metadata> {
   await requireUser();
@@ -36,9 +38,11 @@ function PriceBlock({ p }: { p: ProductView }) {
       {price.savingsCents > 0 && <p className="was"><s className="muted">{money(price.msrpCents)}</s> &nbsp;You save {money(price.savingsCents)} ({percent(Math.round(price.savingsBps / 100) * 100)})</p>}
       <p className="basis">
         {price.state === "CONFIRMED"
-          ? `Confirmed price${p.verifiedAt ? `, checked ${day(p.verifiedAt)}` : ""}.`
-          : "Based on the brand's usual discount. Your exact price is confirmed before you pay."}
+          ? <><strong>Verified price</strong>{p.verifiedAt && `, last checked ${day(p.verifiedAt)}`}.</>
+          : p.live ? <><strong>Estimated purchase price</strong>, {percent(Math.round(price.savingsBps / 100) * 100)} off {p.brand.name}&rsquo;s regular price. The exact price is confirmed before you pay.</>
+          : <><strong>Estimated price</strong>, from the brand&rsquo;s usual discount. The exact price is confirmed before you pay.</>}
       </p>
+      {p.live?.saleCents && <p className="basis">On sale at {p.brand.name} today, from {money(p.live.saleCents)}.</p>}
     </div>
   );
 }
@@ -48,6 +52,13 @@ const STOCK = {
   UNKNOWN: "Stock is checked when you send your order.",
   UNAVAILABLE: "Not available right now. Save it and check back.",
 };
+
+/** What the brand's own store shows, and when that was. Only a look in the last couple of hours counts as live. */
+function LiveStock({ p, at }: { p: ProductView; at: Date }) {
+  const old = Date.now() - at.getTime(), stock = p.availability === "UNAVAILABLE" ? "sold out" : "in stock";
+  if (old < 2 * HOUR) return <><strong>Live</strong> from {p.brand.name}: {stock}, checked {ago(at)}.</>;
+  return <>{stock === "in stock" ? "In stock" : "Sold out"} at {p.brand.name} when last checked, {ago(at)}.{old > 48 * HOUR && " It’s checked again when you send your order."}</>;
+}
 
 export default async function Product({ params }: PageProps<"/p/[slug]">) {
   const me = await requireUser();
@@ -70,7 +81,8 @@ export default async function Product({ params }: PageProps<"/p/[slug]">) {
           </div>
           <PriceBlock p={p} />
           <ProductOptions productId={p.id} name={p.name} sizes={sizes} colors={colors} variants={p.variants} available={p.available} saved={saved.has(p.id)} />
-          <p className="muted small">{STOCK[p.availability]}{p.isSample && " This is a sample item, here to show how the shop works."}</p>
+          {p.live && !colors.length && <p className="muted small">This is for the color pictured. For another, say so when you send your order.</p>}
+          <p className="muted small">{p.live ? <LiveStock p={p} at={p.live.at} /> : STOCK[p.availability]}{p.isSample && " This is a sample item, here to show how the shop works."}</p>
           {p.description && <p className="prose">{p.description}</p>}
           {p.specs.length > 0 && <dl className="specs">{p.specs.map((s) => <div key={s.label}><dt>{s.label}</dt><dd>{s.value}</dd></div>)}</dl>}
         </div>
