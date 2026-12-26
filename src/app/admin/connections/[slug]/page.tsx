@@ -2,28 +2,31 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addOffer, checkOffer, endEvent, removeOffer, saveEvent, setUpConnection } from "@/app/actions/admin";
+import { AddItem } from "@/components/admin/AddItem";
 import { ActionForm } from "@/components/forms";
 import { Icon } from "@/components/icons";
 import { requireAdmin } from "@/lib/auth";
 import { connectionDetail, connections } from "@/lib/connection-status";
-import { RULES_READ } from "@/lib/connections";
+import { isPersonal, RULES_READ } from "@/lib/connections";
 import { db } from "@/lib/db";
+import { splitBrand } from "@/lib/listing";
 import { moneyExact, moneyInput, percent } from "@/lib/money";
 import { GIFT_DAYS } from "@/lib/pricing";
-import { day, dayShort, lastDay, plural } from "@/lib/text";
+import { day, dayShort, lastDay, plural, safeUrl, titleFromUrl } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Connection" };
 
 const SHOPPER = {
   UNREVIEWED: "Estimates only, until you say what its rules allow",
-  ALLOWED: "Everything from it, because you marked it as fine to buy for others",
+  ALLOWED: "Everything you put in the shop",
   GIFTABLE_ONLY: { item: "Items you’ve marked giftable", event: "Brands running a friends and family event", any: "Giftable items and friends and family events" },
   MEMBER_ONLY: "Nothing, it’s all just for you",
 };
 
-export default async function Connection({ params }: PageProps<"/admin/connections/[slug]">) {
+export default async function Connection({ params, searchParams }: PageProps<"/admin/connections/[slug]">) {
   await requireAdmin();
-  const { slug } = await params;
+  const [{ slug }, q] = await Promise.all([params, searchParams]);
+  const one = (key: string) => (typeof q[key] === "string" ? q[key] : ""), shared = safeUrl(one("url"));
   const found = (await connections()).find((c) => c.provider.slug === slug);
   if (!found) notFound();
   const { provider: p, source: s, brands, due } = found;
@@ -68,12 +71,12 @@ export default async function Connection({ params }: PageProps<"/admin/connectio
           <>
             <p className="muted small list-note">{due ? `Open each one, compare it, then mark it checked. ` : ""}{byItem ? `A giftable mark counts for ${GIFT_DAYS} days. After that the price is yours alone until you look again.` : `Prices are worth another look after ${GIFT_DAYS} days.`}</p>
             <div>{items.map((o) => (
-              <details className="fold offer-row" key={o.id}>
+              <details className="fold offer-row" key={o.id} id={o.id} open={o.id === one("item")}>
                 <summary>
                   <span className="offer-line">
                     <span className={`plate ${o.product.images[0] ? "" : "empty"}`}>{/* eslint-disable-next-line @next/next/no-img-element */}
                       {o.product.images[0] ? <img src={o.product.images[0].url} alt="" loading="lazy" /> : <Icon name="mountain" />}</span>
-                    <span>{o.product.name}<br /><span className="muted small">{o.product.brand.name}{o.giftable ? ", giftable" : ", just for you"}</span>{o.due && <><br /><span className="small gone">{o.expiresAt && o.expiresAt <= new Date() ? `Ended ${dayShort(new Date(o.expiresAt.getTime() - 864e5))}` : o.lastVerifiedAt ? `Last checked ${dayShort(o.lastVerifiedAt)}` : "Not checked yet"}</span></>}</span>
+                    <span>{o.product.name}<br /><span className="muted small">{o.product.brand.name}{o.giftable ? ", giftable" : isPersonal(s.recipientPolicy) ? ", just for you" : ""}</span>{o.due && <><br /><span className="small gone">{o.expiresAt && o.expiresAt <= new Date() ? `Ended ${dayShort(new Date(o.expiresAt.getTime() - 864e5))}` : o.lastVerifiedAt ? `Last checked ${dayShort(o.lastVerifiedAt)}` : "Not checked yet"}</span></>}</span>
                   </span>
                   <small className="num">{o.priceCents !== null ? moneyExact(o.priceCents) : o.bps !== null ? `${percent(o.bps)} off` : "No price"}</small>
                 </summary>
@@ -117,27 +120,8 @@ export default async function Connection({ params }: PageProps<"/admin/connectio
       )}
 
       <section className="block"><h2>Bring things in</h2>
-        <details className="fold"><summary>Add one item</summary><div>
-          <ActionForm action={addOffer.bind(null, s.id)} submit="Add item" busy="Adding" resetOnDone>
-            <label className="field"><span>Link to it there</span><input name="url" type="url" inputMode="url" placeholder="https://" /><small className="hint">Only you see it</small></label>
-            <label className="field"><span>Brand</span><input name="brand" type="text" list="brands" maxLength={80} autoComplete="off" required /></label>
-            <label className="field"><span>Name</span><input name="name" type="text" maxLength={160} required /></label>
-            <div className="row2">
-              <label className="field"><span>Retail price</span><input name="msrp" type="text" inputMode="decimal" required /></label>
-              <label className="field"><span>Your price</span><input name="price" type="text" inputMode="decimal" required /></label>
-            </div>
-            <div className="row2">
-              <label className="field"><span>Sizes</span><input name="sizes" type="text" placeholder="S, M, L" /></label>
-              <label className="field"><span>Colors</span><input name="colors" type="text" placeholder="Black, Pine" /></label>
-            </div>
-            <label className="field"><span>Last day, if it ends</span><input name="until" type="date" /></label>
-            {byItem ? (
-              <div>
-                <label className="check"><input type="checkbox" name="giftable" />It has the Giftable tag</label>
-                <label className="check"><input type="checkbox" name="publish" />If it&rsquo;s giftable, put it in the shop</label>
-              </div>
-            ) : giftOnly || s.recipientPolicy === "MEMBER_ONLY" ? <p className="muted small">This price stays with you. It never shows in the shop.</p> : <label className="check"><input type="checkbox" name="publish" />Put it in the shop</label>}
-          </ActionForm>
+        <details className="fold" id="add" open={shared !== null}><summary>Add one item</summary><div>
+          <AddItem action={addOffer.bind(null, s.id)} brands={names.map((b) => b.name)} prefill={{ url: shared ?? "", ...splitBrand(one("title") || (shared ? titleFromUrl(shared) : ""), names.map((b) => b.name)) }} sharing={byItem ? "tagged" : isPersonal(s.recipientPolicy) ? "private" : "open"} />
         </div></details>
         <ul className="rows bare" role="list">
           <li><Link className="row" href={`/admin/import?from=${s.id}`}><strong>Paste your brand list</strong><span className="muted small">One name per line, or a sheet with discounts</span></Link></li>

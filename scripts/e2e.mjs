@@ -313,6 +313,29 @@ try {
   await owner.go("/admin/connections/the-north-face");
   await owner.sees("Ask before buying for anyone else.", "the owner's own terms come before the published ones");
   await o.getByRole("heading", { name: "Its rules" }).scrollIntoViewIfNeeded(); await owner.shot("personal"); await owner.fits("a personal program");
+  // What the owner does on a phone: share a link, paste the page, check, add.
+  await db.discountSource.updateMany({ where: { slug: "expertvoice" }, data: { recipientPolicy: "ALLOWED" } });
+  const page2 = "https://www.expertvoice.com/product/open-peak-ridge-parka?color=moss&ref=1";
+  await owner.go(`/admin/add?url=${encodeURIComponent(page2)}`);
+  const form2 = o.locator("form", { has: o.getByRole("button", { name: "Add item" }) });
+  ok("a shared link arrives whole", (await form2.getByLabel("Link to it there").inputValue()) === page2);
+  ok("and names the item", (await form2.getByLabel("Brand").inputValue()) === "Open Peak" && (await form2.getByLabel("Name").inputValue()) === "Ridge Parka");
+  await form2.getByLabel("Paste the page").fill("Open Peak\nRidge Parka\nMSRP $500.00\nYour price $275.00\nSave $225\nSize\nM\nL");
+  await owner.sees("Filled in. Check it against the page.");
+  ok("the pasted page fills the form", (await form2.getByLabel("Retail price").inputValue()) === "500" && (await form2.getByLabel("Your price").inputValue()) === "275" && (await form2.getByLabel("Sizes").inputValue()) === "M, L");
+  await owner.shot("shared"); await owner.fits("adding a shared item");
+  await form2.getByLabel("Put it in the shop").check();
+  await form2.getByRole("button", { name: "Add item" }).click(); await form2.getByText("Added.").waitFor();
+  const parka = await shopper("/p/open-peak-ridge-parka");
+  ok("he sees it, not where it's from", parka.includes("$275") && !/expertvoice/i.test(parka));
+  await owner.go(`/admin/add?text=${encodeURIComponent(`Look at this ${page2}`)}`);
+  ok("sharing it again opens its price", await o.locator("details[open]", { hasText: "Ridge Parka" }).getByLabel("Your price").inputValue() === "275");
+  await owner.go("/admin/add?url=https%3A%2F%2Fexample.com%2Fp%2Fwool-camp-hat");
+  ok("a link from anywhere else starts a product", o.url().includes("/admin/products/new?url="));
+  await owner.go("/admin/connections"); await o.locator("summary", { hasText: "Set it up on iPhone" }).click(); await o.getByText("Show in Share Sheet").scrollIntoViewIfNeeded();
+  await owner.shot("phone"); await owner.fits("phone steps");
+  ok("a customer can't use the share address", (await walt.go("/admin/add?url=https%3A%2F%2Fwww.expertvoice.com%2Fx")) === 404);
+
   ok("connections are closed to customers", (await walt.go("/admin/connections")) === 404 && (await walt.go("/admin/connections/expertvoice")) === 404);
 
   console.log("\nKeeping people apart");
