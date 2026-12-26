@@ -20,6 +20,8 @@ export interface Draft {
 }
 
 const MAX_ATTEMPTS = 8;
+/** Older than this, a notice is no longer news: it stays in the dashboard and only goes out if asked for. */
+const STALE_MS = 3 * 864e5;
 
 export const emailConfigured = () => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 
@@ -54,12 +56,12 @@ async function send(message: EmailMessage): Promise<string | null> {
   }
 }
 
-/** Sends whatever is waiting. `force` also retries messages that ran out of attempts. */
+/** Sends whatever is waiting. `force` also sends messages that are old or ran out of attempts. */
 export async function flushEmail(force = false): Promise<{ sent: number; failed: number }> {
   const tally = { sent: 0, failed: 0 };
   if (!emailConfigured()) return tally;
   const waiting = await db.emailMessage.findMany({
-    where: { status: { in: ["PENDING", "FAILED"] }, ...(force ? {} : { attempts: { lt: MAX_ATTEMPTS } }) },
+    where: { status: { in: ["PENDING", "FAILED"] }, ...(force ? {} : { attempts: { lt: MAX_ATTEMPTS }, createdAt: { gt: new Date(Date.now() - STALE_MS) } }) },
     orderBy: { createdAt: "asc" },
     take: 25,
   });

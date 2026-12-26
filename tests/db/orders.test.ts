@@ -118,4 +118,36 @@ describe("email", () => {
     expect(new Set(keys).size).toBe(2);
     vi.unstubAllGlobals(); vi.unstubAllEnvs();
   });
+
+  it("never holds up an order when email isn't set up, and catches up once it is", async () => {
+    vi.stubEnv("RESEND_API_KEY", ""); vi.stubEnv("EMAIL_FROM", "");
+    const post = vi.fn().mockImplementation(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", post);
+    const n = await place();
+    expect(await flushEmail()).toMatchObject({ sent: 0 });
+    expect(post).not.toHaveBeenCalled();
+    await confirm(n);
+    expect((await read(n)).status).toBe("AWAITING_PAYMENT");
+    expect((await mails()).every((m) => m.status === "PENDING")).toBe(true);
+    const waiting = (await mails()).length;
+
+    vi.stubEnv("RESEND_API_KEY", "mock-key"); vi.stubEnv("EMAIL_FROM", "PRODEAL <orders@example.test>");
+    expect(await flushEmail()).toEqual({ sent: waiting, failed: 0 });
+    const sent = post.mock.calls.map(([, o]) => ({ auth: o.headers.authorization, ...JSON.parse(o.body) }));
+    expect(sent.every((m) => m.auth === "Bearer mock-key" && m.from === "PRODEAL <orders@example.test>")).toBe(true);
+    const request = sent.find((m) => m.subject.includes(`Order request #${n}`));
+    expect([request.to].flat()).toEqual(["olive@example.test"]);
+    for (const line of ["Coat", "Size M", "Cup", "$240.00", "Please"]) expect(request.html).toContain(line);
+    vi.unstubAllGlobals(); vi.unstubAllEnvs();
+  });
+
+  it("leaves old notices alone unless asked", async () => {
+    vi.stubEnv("RESEND_API_KEY", "mock-key"); vi.stubEnv("EMAIL_FROM", "PRODEAL <orders@example.test>");
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("{}", { status: 200 })));
+    await place();
+    await db.emailMessage.updateMany({ data: { createdAt: new Date(Date.now() - 10 * 864e5) } });
+    expect(await flushEmail()).toEqual({ sent: 0, failed: 0 });
+    expect(await flushEmail(true)).toEqual({ sent: 2, failed: 0 });
+    vi.unstubAllGlobals(); vi.unstubAllEnvs();
+  });
 });

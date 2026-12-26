@@ -56,7 +56,7 @@ Vercel builds `main`. A production build runs the migrations first (`scripts/bui
 | `DATABASE_URL` | Postgres, pooled |
 | `DIRECT_URL` | Postgres, direct. Falls back to `DATABASE_URL_UNPOOLED` |
 | `APP_URL` | Public address, used in emails and links |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Email. Until both are set, messages wait in the dashboard |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Email, through a key limited to **sending**. Optional: without it orders work as usual, and messages wait in the dashboard |
 | `CRON_SECRET` | Lets Vercel's daily job retry unsent email |
 
 See [DESIGN.md](DESIGN.md) for the look and [docs/PHOTOS.md](docs/PHOTOS.md) for photo credits.
