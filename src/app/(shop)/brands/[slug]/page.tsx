@@ -25,7 +25,8 @@ export default async function Brand({ params }: PageProps<"/brands/[slug]">) {
       <div className="page-head">
         <h1>{brand.name}</h1>
         {brand.blurb && <p className="prose">{brand.blurb}</p>}
-        {brand.bps !== null && <p className="muted">Usually around {percent(brand.bps)} off retail. Exact prices are confirmed item by item.</p>}
+        {me.role === "ADMIN" && <p className="muted small"><Link className="link" href={`/admin/brands/${brand.id}`}>Change its programs or discount</Link></p>}
+        {brand.bps !== null && <p className="muted">Estimated at around {percent(brand.bps)} off retail. Exact prices are confirmed item by item.</p>}
       </div>
       {items.length > 0 ? <><h2 className="sr">Products</h2><Grid items={items} saved={saved} /></> : (
         <div className="empty">

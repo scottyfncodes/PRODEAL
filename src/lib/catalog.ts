@@ -286,6 +286,7 @@ export async function shop(query: ShopQuery): Promise<ShopResult> {
 // --------------------------------------------------------------- product
 
 export interface ProductView extends Card {
+  brandId: string;
   description: string;
   specs: { label: string; value: string }[];
   images: { url: string; alt: string }[];
@@ -311,6 +312,7 @@ export async function productView(slug: string): Promise<ProductView | null> {
   if (!p) return null;
   return {
     ...toCard(p, priceOf(p)),
+    brandId: p.brand.id,
     description: p.description,
     specs: readSpecs(p.specs),
     images: p.images,

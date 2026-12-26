@@ -252,7 +252,7 @@ try {
 
   console.log("\nConnections");
   await owner.go("/admin/connections");
-  await owner.sees("What your programs carry is kept current", "it says where items and prices come from");
+  await owner.sees("The brands come from each program’s public list", "it says where items and prices come from");
   await owner.shot("connections"); await owner.fits("connections");
 
   await o.getByRole("link", { name: /The North Face/ }).click();
@@ -334,7 +334,12 @@ try {
   await owner.shot("program-live"); await owner.fits("a program's page");
   const lookout = await shopper("/p/wide-two-lookout-tent");
   ok("at an estimated price, with no program named", lookout.includes("$280") && lookout.includes("Estimated purchase price") && !/prolink|channel3\.ai/i.test(lookout));
-  const review = async () => { await o.locator("summary", { hasText: "What it carries for you" }).click(); };
+  ok("and no way into the owner's side", !lookout.includes("/admin/"));
+  await owner.go("/p/wide-two-lookout-tent"); await owner.shot("owner-item"); await owner.fits("an item as the owner sees it");
+  await o.getByRole("link", { name: "compare programs" }).click(); await owner.sees("Program prices", "the owner can compare programs from an item");
+  await owner.go("/brands/wide-two"); await o.getByRole("link", { name: "Change its programs or discount" }).click(); await o.locator("summary", { hasText: "Outdoor Prolink" }).click(); await owner.sees("Use Outdoor Prolink for Wide Two", "and correct a brand from its page");
+  await owner.go("/admin/connections/outdoor-prolink");
+  const review = async () => { await o.locator("summary", { hasText: "Brands on file" }).click(); };
   await review(); await o.getByLabel("Wide Two, % off").fill("45"); await owner.shot("program-brands"); await owner.fits("the brand review");
   await o.getByRole("button", { name: "Save brands" }).click(); await owner.sees("Saved 1 change.");
   ok("a brand's own discount counts instead", (await shopper("/p/wide-two-lookout-tent")).includes("$220"));

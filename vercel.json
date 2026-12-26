@@ -3,6 +3,6 @@
   "framework": "nextjs",
   "crons": [
     { "path": "/api/cron/email", "schedule": "20 13 * * *" },
-    { "path": "/api/cron/retail", "schedule": "*/5 * * * *" }
+    { "path": "/api/cron/retail", "schedule": "10 */2 * * *" }
   ]
 }

@@ -28,7 +28,7 @@ function PriceBlock({ p }: { p: ProductView }) {
       <div className="pdp-price">
         <p className="now">{money(price.msrpCents)}</p>
         <p className="was">Retail price</p>
-        <p className="basis">There&rsquo;s no member price on this yet. Add it to your cart and you&rsquo;ll get one before you pay.</p>
+        <p className="basis">This is the retail price, as there&rsquo;s no discount on file yet. Your own price is confirmed before you pay.</p>
       </div>
     );
   }
@@ -40,7 +40,7 @@ function PriceBlock({ p }: { p: ProductView }) {
         {price.state === "CONFIRMED"
           ? <><strong>Verified price</strong>{p.verifiedAt && `, last checked ${day(p.verifiedAt)}`}.</>
           : p.live ? <><strong>Estimated purchase price</strong>, {percent(Math.round(price.savingsBps / 100) * 100)} off {p.live.own ? <>{p.brand.name}&rsquo;s</> : "the"} regular price. The exact price is confirmed before you pay.</>
-          : <><strong>Estimated price</strong>, from the brand&rsquo;s usual discount. The exact price is confirmed before you pay.</>}
+          : <><strong>Estimated price</strong>, from the discount on file. The exact price is confirmed before you pay.</>}
       </p>
       {p.live?.saleCents && <p className="basis">On sale at {p.live.store} today, from {money(p.live.saleCents)}.</p>}
     </div>
@@ -83,6 +83,7 @@ export default async function Product({ params }: PageProps<"/p/[slug]">) {
           <ProductOptions productId={p.id} name={p.name} sizes={sizes} colors={colors} variants={p.variants} available={p.available} saved={saved.has(p.id)} />
           {p.live && !colors.length && <p className="muted small">This is for the {/\b(?:skis?|snowboards?|bindings?|helmets?|harness|bikes?|poles?|paddles?)\b/i.test(p.name) && !p.variants.some((v) => v.size) ? "one pictured. If it comes in sizes or colors, say which" : "color pictured. For another, say so"} when you send your order.</p>}
           <p className="muted small">{p.live ? <LiveStock p={p} live={p.live} /> : STOCK[p.availability]}{p.isSample && " This is a sample item, here to show how the shop works."}</p>
+          {me.role === "ADMIN" && <p className="muted small">Only you see this: <Link className="link" href={`/admin/products/${p.id}`}>compare programs</Link> or <Link className="link" href={`/admin/brands/${p.brandId}`}>change {p.brand.name}&rsquo;s discount</Link>.</p>}
           {p.description && <p className="prose">{p.description}</p>}
           {p.specs.length > 0 && <dl className="specs">{p.specs.map((s) => <div key={s.label}><dt>{s.label}</dt><dd>{s.value}</dd></div>)}</dl>}
         </div>

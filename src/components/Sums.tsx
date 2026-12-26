@@ -10,7 +10,7 @@ export function Sums({ totals: t, shippingCents, taxCents, totalCents, final, ch
   return (
     <dl className="sums">
       <div><dt>Retail value</dt><dd>{moneyExact(t.retailCents)}</dd></div>
-      {t.savingsCents > 0 && <div className="save-row"><dt>Your discount</dt><dd>&minus;{moneyExact(t.savingsCents)}</dd></div>}
+      {t.savingsCents > 0 && <div className="save-row"><dt>{final ? "Your discount" : "Estimated discount"}</dt><dd>&minus;{moneyExact(t.savingsCents)}</dd></div>}
       {t.unpricedLines > 0 && <div><dt>Still to be priced</dt><dd>{plural(t.unpricedLines, "item")}</dd></div>}
       <div><dt>Shipping</dt><dd>{shippingCents === null ? "To be confirmed" : shippingCents === 0 ? "Free" : moneyExact(shippingCents)}</dd></div>
       <div><dt>Tax</dt><dd>{taxCents === null ? "To be confirmed" : moneyExact(taxCents)}</dd></div>
