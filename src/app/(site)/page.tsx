@@ -33,9 +33,9 @@ export default async function Home() {
             />
           </Suspense>
         ) : me.role === "ADMIN" ? (
-          <div className="empty"><h2>No brands are live yet</h2><p>A brand shows up here once you&rsquo;ve confirmed its discount yourself. {unlisted} are ready for you to check.</p><Link className="btn" href="/admin/brands">Confirm your brands</Link></div>
+          <div className="empty"><h2>No brands are live yet</h2><p>A brand shows up here once you&rsquo;ve confirmed it. {unlisted} are ready for you.</p><Link className="btn" href="/admin/brands">Confirm your brands</Link></div>
         ) : (
-          <div className="empty"><h2>The first brands are on their way</h2><p>Each one is being checked by hand. If you already know what you&rsquo;d like, ask for it now.</p><Link className="btn" href="/request">Request gear</Link></div>
+          <div className="empty"><h2>The first brands are on their way</h2><p>If you already know what you&rsquo;d like, ask for it now.</p><Link className="btn" href="/request">Request gear</Link></div>
         )}
       </section>
 

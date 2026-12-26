@@ -149,7 +149,7 @@ try {
   await w.getByLabel("Password").fill("walts-long-password");
   await button(w, "Open PRODEAL").click();
   await w.waitForURL(`${BASE}/`);
-  await walt.sees("9 brands, each one checked by hand");
+  await walt.sees("9 brands");
   await walt.shot("home"); await walt.shot("home-full", true); await walt.fits("home");
   ok("brands nobody confirmed aren't there", !/Longspoke|Bivvy|Zephyr/.test(await w.content()));
   ok("and the programs are never named", !/Pine Pro|Staff Shop/.test(await w.content()));
