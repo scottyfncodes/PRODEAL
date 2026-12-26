@@ -79,7 +79,8 @@ const everyday = (c: number) => [0, 50, 90, 95, 99].includes(c % 100);
 export function storeOffer(raw: unknown, maker: Maker = NORTH_FACE): StoreOffer | null {
   const seen = arr(obj(raw).offers).flatMap((o): Seen[] => {
     const price = obj(o.price), nowCents = cents(price.price), store = str(o.domain).toLowerCase().replace(/^www\./, ""), url = str(o.url, 2000);
-    if (price.currency !== "USD" || o.condition !== "new" || !nowCents) return [];
+    // $2,027 for a 2027 ski is its year, in the wrong place.
+    if (price.currency !== "USD" || o.condition !== "new" || !nowCents || /^20[23]\d00$/.test(String(nowCents))) return [];
     const own = maker.store ? store === maker.store : ownStore(maker.name, store), outlet = OUTLETS.has(store), was = cents(price.compare_at_price);
     if (!own && (maker.store || (!outlet && !SHOPS.has(store)))) return [];
     // A crossed-out price many times over is a slip in the store's own data, so what the regular price is isn't known.
@@ -204,6 +205,21 @@ const MEANS = /\b(?:ski|snow|pair|pack|long|short|regular|tall|wide|narrow|slim|
 const NOT_GEAR = /\b(?:replacement|spare|sticker|decal|gift ?card|patch kit|repair kit|strollers?|car seats?|ammo|ammunition|rifles?|shotguns?|pistols?|handguns?|cbd|tennis|pickleball|padel|racquet|batting|(?:cine )?lens(?:es)? (?:set|kit)|used|demo|jr|refurbished|blemished)\b/i;
 const KIDS = /\b(?:kids?|boys?|girls?|toddlers?|baby|infants?|teens?|youth|juniors?)\b['’]?s?|\bcollection$|gift card/i;
 
+/**
+ * Names another company sells under too, with the kinds of things (Channel3's
+ * category) that are the outdoor maker's. JBL makes both spearguns and speakers.
+ */
+const SHARED: Record<string, RegExp> = {
+  jbl: /fishing|diving|water-sports/, moment: /ski|snow|clothing|hats/, sherpa: /vehicle/, tune: /vehicle/, zag: /ski|snow/, zeiss: /(?:^| )optics(?: |$)/,
+};
+/** Whether it's really somebody else's: "Santa Cruz Blur CC", listed under Fox Racing for its fork. */
+function anothers(p: Record<string, unknown>, title: string, maker: Maker): boolean {
+  const first = str(arr(p.brands)[0]?.name), short = makerKey(first), key = makerKey(maker.name);
+  // "BCA" is Backcountry Access said short.
+  const initials = short.length < 5 && short[0] === key[0] && new RegExp([...short].map(escaped).join(".*")).test(key);
+  return short !== key && !initials && title.toLowerCase().startsWith(first.toLowerCase());
+}
+
 /** Whether a listing says it's this maker's. */
 export const madeBy = (raw: unknown, maker: Maker) => arr(obj(raw).brands).some((b) => makerKey(str(b.name)) === makerKey(maker.name));
 
@@ -213,6 +229,8 @@ export function readRetail(raw: unknown, maker: Maker = NORTH_FACE): RetailItem 
   let name = retailName(title, maker);
   if (name.length < 3) return null;
   const { nowCents, regularCents, inStock, store } = offer;
+  const trail = arr(obj(p.category).path).map((c) => str(c.slug)).filter((s) => s !== "apparel-accessories").concat(str(obj(p.category).slug)).join(" ");
+  if (!house && (anothers(p, title, maker) || SHARED[makerKey(maker.name)]?.test(trail) === false)) return null;
 
   const variants = obj(p.variants), options = arr(variants.options), chosen = arr(variants.selected);
   const values = (test: (name: string) => boolean) => options.filter((o) => test(str(o.name))).flatMap((o) => arr(o.values)).filter((v) => v.exists === true && str(v.label, 60));
@@ -240,7 +258,6 @@ export function readRetail(raw: unknown, maker: Maker = NORTH_FACE): RetailItem 
   }
   // "5" beside S, M and L is a length, not a size.
   if ([...found.keys()].some((s) => /^[SML]$/.test(s))) for (const s of [...found.keys()]) if (/^\d/.test(s) && !s.endsWith("X") && !s.endsWith("XL") && !s.endsWith("XS")) found.delete(s);
-  const trail = arr(obj(p.category).path).map((c) => str(c.slug)).filter((s) => s !== "apparel-accessories").concat(str(obj(p.category).slug)).join(" ");
   // A duffel's price goes by its size, so the listing has to say which one this is.
   const bySize = BY_SIZE.test(trail) || /\bduffel\b/i.test(name) || (!house && BY_SIZE_TOO.test(trail)), size = str(chosen.find((c) => SIZE_NAME.test(str(c.name)))?.label, 20);
   if (bySize && size && !name.toLowerCase().split(/[^a-z0-9.]+/).includes(size.toLowerCase())) name = `${name}, ${size}`;
