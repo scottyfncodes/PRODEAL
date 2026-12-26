@@ -15,7 +15,7 @@ export function LogoField({ initial, name }: { initial: string | null; name: str
     } catch { setError("That didn’t go through. Try again."); }
     setBusy("");
   };
-  const site = () => box.current?.closest("form")?.querySelector<HTMLInputElement>("[name=websiteUrl]")?.value ?? "";
+  const typed = (field: string) => box.current?.closest("form")?.querySelector<HTMLInputElement>(`[name=${field}]`)?.value ?? "";
   return (
     <div className="field" ref={box}>
       <span>Logo</span>
@@ -23,7 +23,7 @@ export function LogoField({ initial, name }: { initial: string | null; name: str
       <div className="logo-field">
         <Logo name={name || "Name"} url={url} eager />
         <div>
-          <button type="button" className="btn quiet small" disabled={Boolean(busy)} onClick={() => get("site", () => logoFromSite(site()))}>{busy === "site" ? "Looking" : "Get it from their site"}</button>
+          <button type="button" className="btn quiet small" disabled={Boolean(busy)} onClick={() => get("site", () => logoFromSite(typed("websiteUrl"), typed("name")))}>{busy === "site" ? "Looking" : "Get it from their site"}</button>
           <label className="btn quiet small file">{busy === "file" ? "Adding" : "Add a picture"}<input type="file" accept="image/*,.svg" disabled={Boolean(busy)} onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";

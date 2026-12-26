@@ -21,7 +21,7 @@ Libre Caslon Condensed for headings, Hanken Grotesk for everything else. The wor
 
 ## Brand plates
 
-Every brand sits on the same stone plate. A logo is trimmed, kept see-through and multiplied onto it. Without one, the brand's name is set in our own type, so a missing logo never looks missing.
+Every brand sits on the same stone plate. A logo is trimmed, kept see-through and multiplied onto it. One drawn in white for a dark header is put in ink; its other colors are never touched. Without one, the brand's name is set in our own type, so a missing logo never looks missing.
 
 ## Rules
 
