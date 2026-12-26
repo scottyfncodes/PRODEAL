@@ -19,9 +19,6 @@ export interface BrandRow {
   maxBps: number | null;
   confirmed: boolean;
   exclusions: string;
-  /** A friends-and-family event's own rate, and when it ends. */
-  giftBps: number | null;
-  giftUntil: Date | null;
 }
 
 export interface ProductRow {
@@ -36,8 +33,8 @@ export interface ProductRow {
   url: string | null;
   /** Its page at the program, which only the owner sees. */
   offerUrl: string | null;
-  /** Marked giftable at the program. Null when the list doesn't say. */
-  giftable: boolean | null;
+  /** Seen sold out. Null when the list doesn't say. */
+  soldOut: boolean | null;
   /** When the price ends. */
   until: Date | null;
   images: string[];
@@ -90,7 +87,6 @@ const ALIASES: Record<string, string> = {
   size: "sizes", color: "colors", colour: "colors", colours: "colors",
   category: "categories", activity: "categories", activities: "categories",
   id: "external_id", sku: "external_id", verified: "confirmed",
-  gift: "giftable", friends_and_family: "event_discount", friends_family: "event_discount", ff_discount: "event_discount", ff_until: "event_until",
   good_through: "until", ends: "until", expires: "until", expiration: "until",
 };
 const column = (h: string) => {
@@ -137,7 +133,7 @@ function readRows(text: string, kind: ImportKind): { rows: { at: number; row: Ro
 }
 
 const split = (s: string | undefined) => [...new Set((s ?? "").split("|").map((x) => x.trim()).filter(Boolean))].slice(0, 60);
-const yes = (s: string | undefined) => /^(1|true|yes|y|confirmed|giftable)$/i.test((s ?? "").trim());
+const yes = (s: string | undefined) => /^(1|true|yes|y|confirmed)$/i.test((s ?? "").trim());
 
 export function parseImport(text: string, kind: ImportKind): Parsed {
   const out: Parsed = { brands: [], products: [], issues: [] };
@@ -169,12 +165,10 @@ export function parseImport(text: string, kind: ImportKind): Parsed {
       if (!key) { issue("No brand name."); continue; }
       if (seen.has(key)) { issue(`${name} is listed more than once. The first one is used.`); continue; }
       const a = rate("discount"), b = rate("discount_max");
-      const giftBps = rate("event_discount"), giftUntil = date("event_until");
-      if (a === undefined || b === undefined || giftBps === undefined || giftUntil === undefined) continue;
-      if (giftBps !== null && !giftUntil) { issue(`${name}: an event needs its last day.`); continue; }
+      if (a === undefined || b === undefined) continue;
       seen.add(key);
       const [min, max] = a !== null && b !== null && b < a ? [b, a] : [a, b];
-      out.brands.push({ row: at, giftBps, giftUntil, name, websiteUrl: url, minBps: min ?? max, maxBps: max !== null && max !== min ? max : null, confirmed: yes(row.confirmed), exclusions: (row.exclusions ?? "").slice(0, 500) });
+      out.brands.push({ row: at, name, websiteUrl: url, minBps: min ?? max, maxBps: max !== null && max !== min ? max : null, confirmed: yes(row.confirmed), exclusions: (row.exclusions ?? "").slice(0, 500) });
       continue;
     }
 
@@ -195,7 +189,7 @@ export function parseImport(text: string, kind: ImportKind): Parsed {
     const images = split(row.images).map(safeUrl);
     if (images.includes(null)) issue(`${name}: an image link wasn't a web address, so it was left out.`);
     out.products.push({
-      row: at, offerUrl: null, giftable: row.giftable ? yes(row.giftable) : null, until: ends,
+      row: at, offerUrl: null, soldOut: null, until: ends,
       externalId, brand, name, msrpCents: msrp, priceCents: price, bps, confirmed: yes(row.confirmed), url,
       // Pictures must be https: the app is, and browsers block anything else on it.
       images: images.filter((u): u is string => u !== null && u.startsWith("https:")),

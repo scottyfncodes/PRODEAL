@@ -36,8 +36,8 @@ export default async function Products({ searchParams }: PageProps<"/admin/produ
             return (
               <li key={p.id}><Link className="row pic" href={`/admin/products/${p.id}`}>
                 <Plate image={p.images[0] ? { url: p.images[0].url, alt: "" } : null} sizes="52px" />
-                <span><strong>{p.name}</strong><br /><span className="muted small">{[p.brand.name, LABEL[p.status], p.availability === "UNAVAILABLE" && "Not available"].filter(Boolean).join(", ")}</span></span>
-                <span className="end num">{price.cents === null ? <span className="muted">No price</span> : money(price.cents)}<br /><span className="muted small">{price.state === "CONFIRMED" ? "Confirmed" : price.state === "ESTIMATED" ? "Estimate" : `${money(p.msrpCents)} retail`}</span></span>
+                <span><strong>{p.name}</strong><br /><span className="muted small">{[p.brand.name, LABEL[p.status], p.availability === "UNAVAILABLE" && "Not available", p.retailIds.length > 0 && "live"].filter(Boolean).join(", ")}</span></span>
+                <span className="end num">{price.cents === null ? <span className="muted">No price</span> : money(price.cents)}<br /><span className="muted small">{price.state === "CONFIRMED" ? "Verified" : price.state === "ESTIMATED" ? "Estimate" : `${money(p.msrpCents)} retail`}</span></span>
               </Link></li>
             );
           })}

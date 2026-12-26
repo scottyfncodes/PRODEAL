@@ -9,11 +9,13 @@ import { requireUser } from "@/lib/auth";
 import { cartOf } from "@/lib/catalog";
 import { moneyExact } from "@/lib/money";
 import { cartTotals } from "@/lib/pricing";
+import { freshenQuietly } from "@/lib/retail-sync";
 
 export const metadata: Metadata = { title: "Review your order" };
 
 export default async function Checkout() {
   const me = await requireUser();
+  await freshenQuietly({ cartItems: { some: { userId: me.id } } });
   const lines = await cartOf(me.id);
   if (!lines.length || lines.some((l) => l.gone)) redirect("/cart");
   const t = cartTotals(lines);

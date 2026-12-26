@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { after } from "next/server";
 import { Grid } from "@/components/ProductCard";
 import { Icon } from "@/components/icons";
 import { FilterDialog, FilterPanel, SortSelect } from "@/components/ShopFilters";
 import { requireUser } from "@/lib/auth";
 import { brandDirectory, PRICE_BANDS, readShopQuery, savedIds, shop, type ShopQuery } from "@/lib/catalog";
 import { db } from "@/lib/db";
+import { freshenQuietly, HOUR } from "@/lib/retail-sync";
 import { plural } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Shop" };
@@ -16,6 +18,7 @@ function link(q: ShopQuery, change: Partial<ShopQuery>): string {
   const p = new URLSearchParams();
   if (n.q) p.set("q", n.q);
   for (const k of ["category", "brand", "size", "color"] as const) for (const v of n[k]) p.append(k, v);
+  if (n.fit) p.set("fit", n.fit);
   if (n.price) p.set("price", n.price);
   if (n.savings) p.set("savings", String(n.savings));
   if (n.confirmed) p.set("confirmed", "1");
@@ -37,16 +40,19 @@ export default async function Shop({ searchParams }: PageProps<"/shop">) {
     q.q.length > 1 ? brandDirectory({ name: { contains: q.q, mode: "insensitive" } }).then((b) => b.slice(0, 6)) : [],
   ]);
   const { facets } = result;
+  // What was just looked at is made current for the next look.
+  after(() => freshenQuietly({ id: { in: result.cards.map((c) => c.id) } }, 6 * HOUR));
 
   const without = (k: "category" | "brand" | "size" | "color", v: string) => link(q, { [k]: q[k].filter((x) => x !== v) });
   const chips = [
     ...categories.map((c) => ({ label: c.name, href: without("category", c.slug) })),
     ...brands.map((b) => ({ label: b.name, href: without("brand", b.slug) })),
+    ...(q.fit ? [{ label: q.fit === "men" ? "Men’s" : "Women’s", href: link(q, { fit: "" }) }] : []),
     ...q.size.map((s) => ({ label: `Size ${s}`, href: without("size", s) })),
     ...q.color.map((c) => ({ label: c, href: without("color", c) })),
     ...(q.price ? [{ label: PRICE_BANDS.find((b) => b.id === q.price)!.label, href: link(q, { price: "" }) }] : []),
     ...(q.savings ? [{ label: `${q.savings}% off or more`, href: link(q, { savings: 0 }) }] : []),
-    ...(q.confirmed ? [{ label: "Confirmed prices", href: link(q, { confirmed: false }) }] : []),
+    ...(q.confirmed ? [{ label: "Verified prices", href: link(q, { confirmed: false }) }] : []),
   ];
   const title = q.q ? `“${q.q}”` : categories.length === 1 ? categories[0].name : brands.length === 1 && !categories.length ? brands[0].name : "Shop";
   const nothingYet = result.total === 0 && !q.q && !chips.length;
@@ -90,7 +96,7 @@ export default async function Shop({ searchParams }: PageProps<"/shop">) {
               <div className="empty">
                 <h2>{q.q ? `Nothing here for “${q.q}”` : "Nothing matches all of that"}</h2>
                 <p>{q.q ? "It may still be possible to get. Send a link to it and you'll hear back." : "Remove a filter or two to see more."}</p>
-                {q.q ? <Link className="btn" href="/request">Request it</Link> : <Link className="btn" href={link({ ...q, category: [], brand: [], size: [], color: [], price: "", savings: 0, confirmed: false }, {})}>Clear filters</Link>}
+                {q.q ? <Link className="btn" href="/request">Request it</Link> : <Link className="btn" href={link({ ...q, category: [], brand: [], size: [], color: [], fit: "", price: "", savings: 0, confirmed: false }, {})}>Clear filters</Link>}
               </div>
             )}
             {result.pages > 1 && (

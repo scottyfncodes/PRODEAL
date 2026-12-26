@@ -3,11 +3,9 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { connections } from "@/lib/connection-status";
-import { day, plural } from "@/lib/text";
+import { ago, day, plural } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Connections" };
-
-const OFFERS = { item: "Giftable items can be bought for others", event: "Friends and family events only", none: "Just for you" };
 
 export default async function Connections() {
   await requireAdmin();
@@ -15,16 +13,16 @@ export default async function Connections() {
   return (
     <>
       <h1>Connections</h1>
-      <p className="muted list-note">None of these programs offers members a live link, so nothing here updates by itself. You bring things in, and PRODEAL keeps track of what to check again.</p>
+      <p className="muted list-note">The North Face updates by itself from its public store. Your three memberships have no link for members, so you paste pages from your own account, and PRODEAL keeps track of what to check again.</p>
       <ul className="rows" role="list">
-        {all.map(({ provider: p, source: s, brands, items, due }) => (
+        {all.map(({ provider: p, source: s, brands, items, due, checkedAt }) => (
           <li key={p.slug}><Link className="row split-row" href={`/admin/connections/${p.slug}`}>
             <span>
               <strong>{s?.name ?? p.name}</strong>{s && !s.active && <span className="muted"> (off)</span>}<br />
-              <span className="muted small">{!s ? OFFERS[p.gift ?? "none"] : `${plural(brands, "brand")}, ${plural(items, "item")}. ${s.refreshedAt ? `Updated ${day(s.refreshedAt)}` : "Nothing brought in yet"}`}</span>
+              <span className="muted small">{!s ? "Not set up yet" : p.live ? `${plural(items, "item")}. ${checkedAt ? `Checked ${ago(checkedAt)}` : "Not checked yet"}` : `${plural(brands, "brand")}, ${plural(items, "item")}. ${checkedAt ? `Updated ${day(checkedAt)}` : "Nothing brought in yet"}`}</span>
               {due > 0 && <><br /><span className="small gone">{due} to check again</span></>}
             </span>
-            <span className="end muted small">{s ? "By hand" : "Set up"}</span>
+            <span className="end muted small">{!s ? "Set up" : p.live ? "Live" : "By hand"}</span>
           </Link></li>
         ))}
       </ul>

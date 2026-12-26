@@ -93,7 +93,7 @@ export default async function Home() {
       {best.length > 0 && (
         <section className="section">
           <div className="wrap">
-            <Head title="Best confirmed savings" href="/shop?confirmed=1&sort=savings" />
+            <Head title="Best verified savings" href="/shop?confirmed=1&sort=savings" />
             <ul className="grid" role="list">{best.map((c) => <li key={c.id}><ProductCard card={c} saved={saved.has(c.id)} /></li>)}</ul>
           </div>
         </section>

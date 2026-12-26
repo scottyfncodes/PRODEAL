@@ -2,7 +2,8 @@
 // Needs a production build and an EMPTY-ABLE test database: everything in it is erased.
 //   npm run build && E2E_DATABASE_URL=postgresql://…/prodeal_test npm run e2e
 import { spawn, execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { PrismaClient } from "@prisma/client";
 
@@ -10,7 +11,19 @@ const { chromium, devices } = createRequire(import.meta.url)("playwright");
 const DATABASE_URL = process.env.E2E_DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/prodeal_test";
 if (!/_test(\?|$)/.test(DATABASE_URL)) throw new Error("E2E_DATABASE_URL must name a database ending in _test.");
 const PORT = Number(process.env.E2E_PORT ?? 3111), BASE = `http://localhost:${PORT}`, SHOTS = process.env.E2E_SHOTS;
-const env = { ...process.env, DATABASE_URL, DIRECT_URL: DATABASE_URL, APP_URL: BASE, PORT: String(PORT), RESEND_API_KEY: "", EMAIL_FROM: "", CRON_SECRET: "cron-test" };
+// Stands in for the retail search service, with made-up items. Never the real one.
+const store = JSON.parse(readFileSync("tests/retail-fixture.json", "utf8"));
+let storeDown = false;
+const stand = createServer((req, res) => {
+  let body = "";
+  req.on("data", (d) => { body += d; }).on("end", () => {
+    if (storeDown) return res.writeHead(503).end();
+    const { name, arguments: a } = JSON.parse(body).params;
+    const products = name === "search_products" ? store : store.filter((p) => a.product_ids.includes(p.id));
+    res.writeHead(200, { "content-type": "text/event-stream" }).end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { structuredContent: { products } } })}\n\n`);
+  });
+}).listen(PORT + 1);
+const env = { ...process.env, DATABASE_URL, DIRECT_URL: DATABASE_URL, APP_URL: BASE, PORT: String(PORT), RESEND_API_KEY: "", EMAIL_FROM: "", CRON_SECRET: "cron-test", RETAIL_URL: `http://localhost:${PORT + 1}/` };
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 execFileSync("npx", ["prisma", "migrate", "deploy"], { env, stdio: "pipe" });
@@ -52,7 +65,7 @@ try {
   ok("a made-up cookie shows nothing", !(await fake.text()).includes("Sample"));
   ok("photos are private", (await fetch(`${BASE}/media/x`, { headers: { cookie: "__Host-prodeal=made-up" } })).status === 404);
   ok("never indexed", (await fetch(`${BASE}/login`)).headers.get("x-robots-tag").includes("noindex") && (await (await fetch(`${BASE}/robots.txt`)).text()).includes("Disallow: /"));
-  ok("cron needs its secret", (await fetch(`${BASE}/api/cron/email`)).status === 404 && (await fetch(`${BASE}/api/cron/email`, { headers: { authorization: "Bearer cron-test" } })).status === 200);
+  ok("cron needs its secret", (await fetch(`${BASE}/api/cron/email`)).status === 404 && (await fetch(`${BASE}/api/cron/retail`)).status === 404 && (await fetch(`${BASE}/api/cron/email`, { headers: { authorization: "Bearer cron-test" } })).status === 200);
 
   console.log("\nOwner sets up");
   const owner = await person("owner"), o = owner.page;
@@ -167,18 +180,6 @@ try {
   await o.getByLabel("Shipping").fill("9.95"); await o.getByLabel("Tax").fill("8.12");
   await owner.sees("$179.07", "live total: 113 + 48 + 9.95 + 8.12 = 179.07");
   await owner.shot("confirm"); await owner.fits("confirming an order");
-  await db.discountSource.updateMany({ data: { recipientPolicy: "UNREVIEWED", restrictions: "Friends and family rules not checked." } });
-  await o.getByRole("button", { name: "Confirm and ask for payment" }).click();
-  await owner.sees("rules on buying for someone else first", "no payment is asked for while a program's rules are unread");
-  await owner.go("/admin/orders/1");
-  await owner.sees("You can’t buy this yet"); await owner.sees("Friends and family rules not checked.");
-  await owner.shot("blocked"); await owner.fits("an order its program doesn't allow yet");
-  await db.discountSource.updateMany({ data: { recipientPolicy: "ALLOWED", restrictions: "Fine, if you are the purchaser." } });
-  await owner.go("/admin/orders/1");
-  await owner.sees("Fine, if you are the purchaser.", "a cleared program's condition stays in view"); await owner.shot("condition"); await owner.fits("a program's condition");
-  await o.getByLabel("Price each").nth(1).fill("24");
-  await o.getByLabel("Your cost").first().fill("113"); await o.getByLabel("Your cost").nth(1).fill("24");
-  await o.getByLabel("Shipping").fill("9.95"); await o.getByLabel("Tax").fill("8.12");
   await o.getByRole("button", { name: "Confirm and ask for payment" }).click();
   await o.getByRole("heading", { name: "Payment" }).waitFor();
   ok("confirming asks for payment", true);
@@ -194,8 +195,6 @@ try {
   await owner.sees("says they sent it by Venmo");
   await o.getByRole("button", { name: "Record payment" }).click();
   await o.getByRole("button", { name: "Mark ordered" }).waitFor();
-  await owner.sees("Fine, if you are the purchaser.", "and is there when it's time to buy");
-  ok("the customer never sees a program's condition", !(await (await w.request.get(`${BASE}/orders/1`)).text()).includes("purchaser"));
   await o.getByRole("button", { name: "Mark ordered" }).click();
   await o.getByLabel("Carrier").fill("UPS"); await o.getByLabel("Tracking number").fill("1Z999"); await o.getByLabel("Tracking link").fill("https://www.ups.com/track?tracknum=1Z999");
   await owner.shot("tracking");
@@ -224,7 +223,7 @@ try {
   await owner.shot("add-product"); await owner.fits("adding a product");
   await o.getByRole("button", { name: "Add product" }).click();
   await o.waitForURL(/saved=1/);
-  await owner.sees("$66, confirmed", "a set price is confirmed");
+  await owner.sees("$66, verified", "a set price is confirmed");
   await walt.go("/request");
   await w.getByRole("link", { name: "See your price" }).click();
   await walt.sees("You save $54 (45%)");
@@ -253,68 +252,78 @@ try {
 
   console.log("\nConnections");
   await owner.go("/admin/connections");
-  await owner.sees("None of these programs offers members a live link", "nothing pretends to be live");
+  await owner.sees("so you paste pages from your own account", "it says which one is live and which aren't");
   await owner.shot("connections"); await owner.fits("connections");
-  await o.getByRole("link", { name: /ExpertVoice/ }).click();
+
+  await o.getByRole("link", { name: /The North Face/ }).click();
   await o.getByRole("button", { name: "Set it up" }).click();
-  await owner.sees("Items you’ve marked giftable", "a program starts with its own rules");
-  const add = async ({ brand, name, price, giftable }) => {
-    await o.locator("summary", { hasText: "Add one item" }).click();
-    const f = o.locator("form", { has: o.getByRole("button", { name: "Add item" }) });
-    await f.getByLabel("Link to it there").fill("https://www.expertvoice.com/product/1");
-    await f.getByLabel("Brand").fill(brand); await f.getByLabel("Name").fill(name);
-    await f.getByLabel("Retail price").fill("400"); await f.getByLabel("Your price").fill(price);
-    if (giftable) await f.getByLabel("It has the Giftable tag").check();
-    await f.getByLabel("put it in the shop").check();
-    await owner.shot("add-item");
-    await f.getByRole("button", { name: "Add item" }).click();
-    await owner.sees(giftable ? "in the shop at this price" : "The price is only for you.");
-    await owner.go("/admin/connections/expertvoice");
-  };
-  await add({ brand: "Hush Peak", name: "Secret Shell", price: "211", giftable: false });
-  await add({ brand: "Open Peak", name: "Gift Shell", price: "233", giftable: true });
-  await owner.sees("Open Peak, giftable"); await owner.sees("Hush Peak, just for you");
-  await owner.shot("connection"); await owner.fits("a connection");
+  await owner.sees("Live, from its public store");
+  await db.discountSource.update({ where: { slug: "the-north-face" }, data: { defaultBps: 5000 } });
+  await o.getByRole("button", { name: "Refresh now" }).click();
+  await owner.sees("3 new items added.", "one tap stocks the shop from the store");
+  await owner.shot("live"); await owner.fits("the live connection");
   const shopper = async (path) => (await w.request.get(`${BASE}${path}`)).text();
-  const all = (await Promise.all(["/", "/shop", "/shop?q=peak", "/brands", "/p/open-peak-gift-shell", "/p/hush-peak-secret-shell", "/brands/hush-peak"].map(shopper))).join("");
-  ok("the giftable item is in the shop", all.includes("Gift Shell") && all.includes("$233"));
-  ok("nothing personal reaches the shopper", !/Secret Shell|Hush Peak|\$211|expertvoice/i.test(all), all.match(/.{60}(Secret Shell|Hush Peak|\$211|expertvoice).{60}/i)?.[0]);
-  await walt.go("/p/open-peak-gift-shell"); await walt.sees("You save $167"); await walt.shot("giftable");
-  await db.productOffer.updateMany({ where: { product: { name: "Gift Shell" } }, data: { giftSeenAt: new Date(Date.now() - 20 * 864e5), lastVerifiedAt: new Date(Date.now() - 20 * 864e5) } });
-  ok("an old giftable mark stops counting", !(await shopper("/p/open-peak-gift-shell")).includes("$233"));
+  const jacket = "/p/the-north-face-mens-test-ridge-down-jacket";
+  await w.route("https://cdn.trychannel3.com/**", (r) => r.fulfill({ path: "public/sample/rain-shell.webp" }));
+  await walt.go(jacket);
+  await walt.sees("$150"); await walt.sees("Estimated purchase price"); await walt.sees("You save $150 (50%)"); await walt.sees("checked just now"); await walt.sees("On sale at The North Face today, from $240.");
+  await walt.shot("live-item"); await walt.fits("a live item");
+  ok("shoppers don't see how it's read", !/channel3\.ai|Refresh now|expertvoice|prolink/i.test(await shopper(jacket)));
+  await db.product.updateMany({ where: { retailIds: { isEmpty: false } }, data: { retailAt: new Date(Date.now() - 5 * 36e5), retailTriedAt: null } });
+  for (const p of store.filter((p) => p.id.startsWith("aaa"))) p.offers[0].price = { price: 320, compare_at_price: null, currency: "USD" };
+  storeDown = true; await walt.go(jacket);
+  await walt.sees("when last checked, 5 hours ago", "with the store out of reach it says when it last looked"); await walt.sees("$150");
+  storeDown = false; await db.product.updateMany({ data: { retailTriedAt: null } });
+  await walt.go(jacket); await walt.sees("$160", "opening it again brings the new price"); await walt.sees("Live");
+  await walt.go("/shop?fit=women"); ok("women's leaves out men's", !(await w.content()).includes("Ridge Down Jacket") && (await w.content()).includes("Test Trail Shoes"));
+  await walt.shot("womens"); await walt.fits("the shop for women");
+  ok("the daily look works", (await (await fetch(`${BASE}/api/cron/retail`, { headers: { authorization: "Bearer cron-test" } })).json()).failed === 0);
+
+  await owner.go("/admin/connections/expertvoice");
+  await o.getByRole("button", { name: "Set it up" }).click();
+  await o.getByRole("heading", { name: "Bring in a page" }).waitFor();
+  const copied = "Helmets\nOpen Peak\nGift Shell\nMSRP $400.00\nYour price $233.00\nQuick view\nOpen Peak\nCamp Hat\nSold out\nMSRP $40.00\nYour price $22.00\nOpen Peak\nCamp Sock\nMSRP $20.00\nAbout us";
+  const pastePage = () => o.getByLabel("Paste the page here").evaluate((box, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text); clipboardData.setData("text/html", '<a href="https://www.expertvoice.com/product/77">Open Peak Gift Shell</a>');
+    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, copied);
+  await pastePage();
+  await owner.sees("3 items found.", "one paste finds every item");
+  ok("prices land where they belong", (await o.locator('[name="msrp:0"]').inputValue()) === "400" && (await o.locator('[name="price:0"]').inputValue()) === "233" && (await o.locator('[name="brand:0"]').inputValue()) === "Open Peak");
+  ok("what's missing isn't made up, or picked", (await o.locator('[name="price:2"]').inputValue()) === "" && !(await o.locator('[name="item"]').nth(2).isChecked()));
+  await o.getByRole("heading", { name: "Bring in a page" }).scrollIntoViewIfNeeded(); await owner.shot("paste"); await owner.fits("a pasted page");
+  await o.locator('[name="item"]').nth(2).check(); await o.getByRole("button", { name: "Add what’s checked" }).click();
+  await owner.sees("Camp Sock: your price is missing."); ok("nothing is half saved", (await db.product.count({ where: { brand: { name: "Open Peak" } } })) === 0);
+  await o.locator('[name="item"]').nth(2).uncheck(); await o.getByRole("button", { name: "Add what’s checked" }).click();
+  await owner.sees("2 added. They're in the shop.");
+  const kept = await db.productOffer.findFirst({ where: { product: { name: "Gift Shell" } } });
+  ok("its link there is kept for the owner", kept.url === "https://www.expertvoice.com/product/77" && kept.confidence === "CONFIRMED");
+  await owner.go("/admin/connections/expertvoice"); await owner.shot("connection"); await owner.fits("a connection");
+  const all = (await Promise.all(["/", "/shop", "/shop?q=peak", "/brands", "/p/open-peak-gift-shell", "/brands/open-peak"].map(shopper))).join("");
+  ok("they're in the shop, with no word of where from", all.includes("Gift Shell") && all.includes("$233") && !/expertvoice/i.test(all));
+  await walt.go("/p/open-peak-gift-shell"); await walt.sees("Verified price"); await walt.sees("You save $167"); await walt.shot("verified");
+  await walt.go("/p/open-peak-camp-hat"); await walt.sees("Not available right now", "a sold-out mark comes along");
+  await db.productOffer.updateMany({ where: { product: { name: "Gift Shell" } }, data: { lastVerifiedAt: new Date(Date.now() - 20 * 864e5) } });
   await owner.go("/admin"); await owner.sees("1 item to check at ExpertVoice"); await owner.shot("today-due");
   await o.getByText("1 item to check at ExpertVoice").click();
   await o.getByRole("heading", { name: "1 to check again" }).waitFor();
   await o.locator("summary", { hasText: "Gift Shell" }).click();
-  await o.getByLabel("Your price").first().fill("229");
+  await o.locator("details[open]", { hasText: "Gift Shell" }).getByLabel("Your price").fill("229");
   await owner.shot("check"); await owner.fits("checking an item");
   await o.getByRole("button", { name: "Checked today" }).first().click();
   await o.getByRole("heading", { name: "Items", exact: true }).waitFor();
-  ok("checking it brings the price back", (await shopper("/p/open-peak-gift-shell")).includes("$229"));
+  ok("checking it updates the shop", (await shopper("/p/open-peak-gift-shell")).includes("$229"));
   await owner.go("/admin/connections/outdoor-prolink");
   await o.getByRole("button", { name: "Set it up" }).click();
-  await o.locator("summary", { hasText: "Add an event" }).click();
-  await o.locator("form", { has: o.getByRole("button", { name: "Save event" }) }).getByLabel("Brand").fill("Granite Test Co");
-  await o.getByLabel("% off for friends").fill("30"); await o.getByLabel("Last day").first().fill("2099-05-31");
-  await o.getByRole("button", { name: "Save event" }).click();
-  await owner.sees("30% off, through May 31, 2099");
-  await owner.shot("event"); await owner.fits("an event");
   await o.getByRole("link", { name: "Paste your brand list" }).click();
   await o.waitForURL(/from=/);
   ok("the list form already knows its program", (await o.getByLabel("Which program is it from?").locator("option:checked").innerText()) === "Outdoor Prolink");
-  await o.getByLabel("Or paste it here").fill("Hush Two\nHush Three");
+  await o.getByLabel("Or paste it here").fill("Wide Two\nWide Three");
   await o.getByRole("button", { name: "Check the list" }).click(); await o.getByRole("button", { name: "Import 2" }).click();
   await owner.sees("2 new brands");
-  ok("eligible brands stay with the owner", !/Hush/.test(await shopper("/brands")));
-  await owner.go("/admin/connections/the-north-face");
-  await o.getByRole("button", { name: "Set it up" }).click();
-  await owner.sees("it’s all just for you");
-  await db.discountSource.update({ where: { slug: "the-north-face" }, data: { restrictions: "Ask before buying for anyone else." } });
-  await owner.go("/admin/connections/the-north-face");
-  await owner.sees("Ask before buying for anyone else.", "the owner's own terms come before the published ones");
-  await o.getByRole("heading", { name: "Its rules" }).scrollIntoViewIfNeeded(); await owner.shot("personal"); await owner.fits("a personal program");
+  ok("eligible brands join the shop's list", /Wide Two/.test(await shopper("/brands")));
   // What the owner does on a phone: share a link, paste the page, check, add.
-  await db.discountSource.updateMany({ where: { slug: "expertvoice" }, data: { recipientPolicy: "ALLOWED" } });
   const page2 = "https://www.expertvoice.com/product/open-peak-ridge-parka?color=moss&ref=1";
   await owner.go(`/admin/add?url=${encodeURIComponent(page2)}`);
   const form2 = o.locator("form", { has: o.getByRole("button", { name: "Add item" }) });
@@ -324,8 +333,7 @@ try {
   await owner.sees("Filled in. Check it against the page.");
   ok("the pasted page fills the form", (await form2.getByLabel("Retail price").inputValue()) === "500" && (await form2.getByLabel("Your price").inputValue()) === "275" && (await form2.getByLabel("Sizes").inputValue()) === "M, L");
   await owner.shot("shared"); await owner.fits("adding a shared item");
-  await form2.getByLabel("Put it in the shop").check();
-  await form2.getByRole("button", { name: "Add item" }).click(); await form2.getByText("Added.").waitFor();
+  await form2.getByRole("button", { name: "Add item" }).click(); await form2.getByText("Added, and in the shop.").waitFor();
   const parka = await shopper("/p/open-peak-ridge-parka");
   ok("he sees it, not where it's from", parka.includes("$275") && !/expertvoice/i.test(parka));
   await owner.go(`/admin/add?text=${encodeURIComponent(`Look at this ${page2}`)}`);
