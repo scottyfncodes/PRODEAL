@@ -13,7 +13,10 @@ export const CATEGORIES = [
   { slug: "eyewear", name: "Eyewear" },
   { slug: "travel", name: "Packs & travel" },
   { slug: "vehicle", name: "Car & truck" },
-  { slug: "tech", name: "Electronics" },
+  { slug: "tech", name: "Watches & electronics" },
+  { slug: "food", name: "Food & nutrition" },
+  { slug: "fitness", name: "Fitness & sport" },
+  { slug: "home", name: "Home & tools" },
 ] as const;
 
 export const categoryNames = (slugs: string[]): string[] => CATEGORIES.filter((c) => slugs.includes(c.slug)).map((c) => c.name);
