@@ -1,9 +1,8 @@
-// Walks the customer (phone) and the owner (phone) through a whole order in a real browser.
+// Walks the owner and the person asking (both on phones) through a whole request in a real browser.
 // Needs a production build and an EMPTY-ABLE test database: everything in it is erased.
 //   npm run build && E2E_DATABASE_URL=postgresql://…/prodeal_test npm run e2e
 import { spawn, execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { PrismaClient } from "@prisma/client";
 
@@ -11,27 +10,21 @@ const { chromium, devices } = createRequire(import.meta.url)("playwright");
 const DATABASE_URL = process.env.E2E_DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/prodeal_test";
 if (!/_test(\?|$)/.test(DATABASE_URL)) throw new Error("E2E_DATABASE_URL must name a database ending in _test.");
 const PORT = Number(process.env.E2E_PORT ?? 3111), BASE = `http://localhost:${PORT}`, SHOTS = process.env.E2E_SHOTS;
-// Stands in for the retail search service, with made-up items. Never the real one.
-const store = JSON.parse(readFileSync("tests/retail-fixture.json", "utf8"));
-let storeDown = false;
-const stand = createServer((req, res) => {
-  let body = "";
-  req.on("data", (d) => { body += d; }).on("end", () => {
-    if (storeDown) return res.writeHead(503).end();
-    const { name, arguments: a } = JSON.parse(body).params;
-    const products = name === "search_products" ? store : store.filter((p) => a.product_ids.includes(p.id));
-    res.writeHead(200, { "content-type": "text/event-stream" }).end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { structuredContent: { products } } })}\n\n`);
-  });
-}).listen(PORT + 1);
-const env = { ...process.env, DATABASE_URL, DIRECT_URL: DATABASE_URL, APP_URL: BASE, PORT: String(PORT), RESEND_API_KEY: "", EMAIL_FROM: "", CRON_SECRET: "cron-test", RETAIL_URL: `http://localhost:${PORT + 1}/` };
+const env = { ...process.env, DATABASE_URL, DIRECT_URL: DATABASE_URL, APP_URL: BASE, PORT: String(PORT), RESEND_API_KEY: "", EMAIL_FROM: "", CRON_SECRET: "cron-test" };
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 execFileSync("npx", ["prisma", "migrate", "deploy"], { env, stdio: "pipe" });
 const db = new PrismaClient({ datasourceUrl: DATABASE_URL });
-await db.$executeRawUnsafe(`TRUNCATE "User", "DiscountSource", "Brand", "Product", "Collection", "Media", "Order", "RateLimit", "PaymentMethod", "Setting", "EmailMessage", "ImportRun" RESTART IDENTITY CASCADE`);
-const tsx = (...args) => execFileSync("npx", ["tsx", ...args], { env }).toString().trim();
-tsx("scripts/sample-catalog.mts");
-const adminLink = tsx("scripts/admin-invite.mts", "owner@example.test", "Olive Owner");
+await db.$executeRawUnsafe(`TRUNCATE "User", "Program", "Brand", "Media", "GearRequest", "RateLimit", "Setting", "EmailMessage" RESTART IDENTITY CASCADE`);
+const adminLink = execFileSync("npx", ["tsx", "scripts/admin-invite.mts", "owner@example.test", "Olive Owner"], { env }).toString().trim();
+
+// Made-up brands from two made-up programs, as they are before the owner has checked any.
+const [club, staff] = await Promise.all(["Pine Pro Club", "Staff Shop"].map((name) => db.program.create({ data: { name } })));
+const NAMES = [["North Ridge", ["apparel", "hiking"], 4000], ["Alder & Oak", ["camping"], 5000], ["Halyard", ["water"], 3000], ["Cairn", ["footwear", "hiking"], 4000], ["Tamarack Outfitting Supply", ["camping", "hiking"], null], ["Sola", ["apparel"], 2500], ["Fjordheim", ["snow", "apparel"], 4500], ["Bivvy", ["camping"], null], ["Kestrel Optics", ["hunting"], 3500], ["Longspoke", ["cycling"], 3000], ["Basecamp Provisions", ["camping", "travel"], 4000], ["Zephyr", ["travel"], 2000]];
+for (const [i, [name, categories, minBps]] of NAMES.entries()) {
+  const slug = name.toLowerCase().replace(/[^a-z]+/g, "-");
+  await db.brand.create({ data: { name, slug, matchKey: slug.replaceAll("-", ""), categories, minBps, programId: (i % 4 ? club : staff).id, websiteUrl: i === 4 ? null : `https://${slug}.example/` } });
+}
 
 const server = spawn("npx", ["next", "start"], { env, stdio: ["ignore", "ignore", "inherit"], detached: true });
 const browser = await chromium.launch();
@@ -39,369 +32,246 @@ let passed = 0;
 const problems = [];
 const ok = (what, cond, extra = "") => { if (cond) { passed++; console.log(`  ok  ${what}`); } else { problems.push(what); console.log(`FAIL  ${what} ${extra}`); } };
 
-async function person(name) {
-  const ctx = await browser.newContext({ ...devices["iPhone 13"] });
-  const page = await ctx.newPage();
-  page.setDefaultTimeout(5000);
+async function person(name, device = devices["iPhone 13"]) {
+  const ctx = await browser.newContext(device), page = await ctx.newPage();
+  page.setDefaultTimeout(6000);
   page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
-  page.on("console", (m) => { if (m.type() === "error" && !/404|favicon/.test(m.text())) problems.push(`${name} console: ${m.text().slice(0, 240)}`); });
+  page.on("console", (m) => { if (m.type() === "error" && !/404|favicon|ERR_INTERNET_DISCONNECTED/.test(m.text())) problems.push(`${name} console: ${m.text().slice(0, 240)}`); });
   let n = 0;
   return {
     page, ctx,
-    go: async (path) => { const r = await page.goto(BASE + path); return r.status(); },
+    go: async (path) => (await page.goto(BASE + path)).status(),
     sees: async (text, what = `${name} sees "${text}"`) => ok(what, await page.getByText(text).first().waitFor({ timeout: 7000 }).then(() => true, () => false), page.url()),
-    shot: async (label) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${String(++n).padStart(2, "0")}-${label}.png` }); },
+    shot: async (label, full) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${String(++n).padStart(2, "0")}-${label}.png`, fullPage: Boolean(full) }); },
     fits: async (where) => { const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(`${where} fits the screen`, over <= 0, `${over}px too wide`); },
   };
 }
+const body = async (locator) => decodeURIComponent((await locator.getAttribute("href")).split("body=")[1]);
+const button = (page, name) => page.getByRole("button", { name, exact: true });
 
 try {
   for (let i = 0; ; i++) { if (await fetch(`${BASE}/login`).then((r) => r.ok, () => false)) break; if (i > 60) throw new Error("server did not start"); await new Promise((r) => setTimeout(r, 250)); }
 
   console.log("\nLocked door");
-  const anon = await fetch(`${BASE}/shop`, { redirect: "manual" });
-  ok("strangers are sent to sign in", anon.status === 307 && anon.headers.get("location").includes("/login?next=%2Fshop"));
-  const fake = await fetch(`${BASE}/shop`, { redirect: "manual", headers: { cookie: "__Host-prodeal=made-up" } });
-  ok("a made-up cookie shows nothing", !(await fake.text()).includes("Sample"));
-  ok("photos are private", (await fetch(`${BASE}/media/x`, { headers: { cookie: "__Host-prodeal=made-up" } })).status === 404);
+  const anon = await fetch(`${BASE}/requests/1`, { redirect: "manual" });
+  ok("strangers are sent to sign in", anon.status === 307 && anon.headers.get("location").includes("/login?next=%2Frequests%2F1"));
+  const fake = await fetch(`${BASE}/`, { redirect: "manual", headers: { cookie: "__Host-prodeal=made-up" } });
+  ok("a made-up cookie shows nothing", !(await fake.text()).includes("North Ridge"));
+  ok("logos are private", (await fetch(`${BASE}/media/x`, { headers: { cookie: "__Host-prodeal=made-up" } })).status === 404);
   ok("never indexed", (await fetch(`${BASE}/login`)).headers.get("x-robots-tag").includes("noindex") && (await (await fetch(`${BASE}/robots.txt`)).text()).includes("Disallow: /"));
-  ok("cron needs its secret", (await fetch(`${BASE}/api/cron/email`)).status === 404 && (await fetch(`${BASE}/api/cron/retail`)).status === 404 && (await fetch(`${BASE}/api/cron/email`, { headers: { authorization: "Bearer cron-test" } })).status === 200);
+  ok("cron needs its secret", (await fetch(`${BASE}/api/cron/email`)).status === 404 && (await fetch(`${BASE}/api/cron/email`, { headers: { authorization: "Bearer cron-test" } })).status === 200);
+  const moved = await Promise.all(["/shop", "/p/old-boot", "/cart", "/brands", "/admin/orders/4"].map((p) => fetch(BASE + p, { redirect: "manual" }).then((r) => r.headers.get("location"))));
+  ok("old shop addresses still lead somewhere", moved.slice(0, 4).every((l) => l === "/") && moved[4].includes("/login"), moved.join());
 
-  console.log("\nOwner sets up");
+  console.log("\nThe owner sets up");
   const owner = await person("owner"), o = owner.page;
   await o.goto(adminLink);
-  await owner.shot("welcome");
   await o.getByLabel("Password").fill("a-long-owner-password");
-  await o.getByRole("button", { name: "Open the shop" }).click();
+  await button(o, "Open PRODEAL").click();
   await o.waitForURL(`${BASE}/`);
-  ok("the link signs the owner in", true);
+  await owner.sees("No brands are live yet", "nothing is shown before it's confirmed");
+  await owner.shot("home-empty", true);
   await owner.go(new URL(adminLink).pathname);
   await owner.sees("This link has run out", "the link works once");
   await owner.go("/admin");
   await owner.sees("Before you share it");
-  await owner.shot("today-empty"); await owner.fits("the dashboard");
+  await owner.shot("dashboard-empty", true); await owner.fits("the dashboard");
+  await owner.go("/admin/brands");
+  ok("no brand can be confirmed before its program is answered", (await button(o, "Confirm").count()) === 0 && (await o.getByText("Answer its program first").count()) === NAMES.length);
+  await owner.go("/admin/programs");
+  for (const [name, answer] of [["Pine Pro Club", "Only giftable items, or friends and family events"], ["Staff Shop", "I can buy for family"]]) {
+    const fold = o.locator("details", { hasText: name });
+    await fold.locator("summary").click();
+    await fold.getByLabel(answer).check();
+    await fold.getByLabel("Its rules, shown beside every quote").fill("Five of any one item a year.");
+    if (name === "Staff Shop") await owner.shot("programs", true);
+    await button(fold, "Save").click();
+    await fold.getByText("Saved.").waitFor();
+  }
+  await owner.go("/admin/brands");
+  await owner.shot("brands-to-confirm"); await owner.fits("the brand list");
+  const row = (name) => o.locator("li", { hasText: name });
+  await button(row("Tamarack"), "Confirm").click();
+  ok("a brand with no number can't be confirmed", (await o.getByText("To confirm 12").count()) === 1);
+  for (const [name, , bps] of NAMES) if (bps && name !== "Zephyr") {
+    if (name === "Alder & Oak") await o.getByLabel("Alder & Oak, up to").fill("30");
+    await button(row(name), "Confirm").click();
+    await row(name).waitFor({ state: "detached" });
+  }
+  await button(o, "Live 9").click();
+  await owner.sees("30 to 50% off", "a range typed backwards is put right");
+  await owner.shot("brands-live");
+
+  await owner.go("/admin/brands");
+  await button(o, "Live 9").click();
+  await o.getByRole("link", { name: "North Ridge" }).click();
+  await o.waitForURL(/brands\/c/);
+  await o.locator("input[type=file]").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300"><path d="M100 220 250 60l70 80 40-40 140 120z" fill="#23384d"/><circle cx="430" cy="80" r="26" fill="#c2562d"/></svg>`) });
+  await o.locator(".logo-field img").waitFor();
+  await o.getByLabel("What the discount leaves out").fill("Sale items and new releases.");
+  await o.getByLabel("Limits on buying").fill("Two of each item a year.");
+  await o.getByLabel("A line about them").fill("Shells and layers for wet, windy ridgelines.");
+  await owner.shot("brand", true); await owner.fits("the brand form");
+  await button(o, "Save").click();
+  await owner.sees("Saved, and live in the directory.");
   await owner.go("/admin/settings");
-  await o.locator("summary", { hasText: "Venmo" }).click();
-  await o.getByLabel("Accept Venmo").check(); await o.getByLabel("Your Venmo").fill("@olive-owner");
-  await o.locator("summary", { hasText: "Zelle" }).click();
-  await o.getByLabel("Accept Zelle").check(); await o.getByLabel("Your Zelle").fill("owner@example.test");
-  await o.getByRole("button", { name: "Save payment details" }).click();
-  await owner.sees("Payment details saved.");
-  await owner.shot("settings");
+  await o.getByLabel("Your phone number").fill("(555) 010-2030");
+  await o.getByLabel("How to pay you").fill("Venmo @olive-owner, or a check is fine.");
+  await button(o, "Save").click();
+  await owner.sees("Saved.");
+  await owner.shot("settings", true);
   await owner.go("/admin/people");
   await o.getByLabel("Name").fill("Walt Tester"); await o.getByLabel("Email").fill("walt@example.test");
-  await o.getByRole("button", { name: "Invite" }).click();
+  await button(o, "Invite").click();
   const link = await o.locator(".linkbox code").innerText();
-  ok("inviting gives a link to share", link.startsWith(`${BASE}/welcome/`));
-  await owner.shot("invited");
+  ok("inviting gives a link to text", (await body(o.getByRole("link", { name: "Text it" }))).endsWith(link));
+  await owner.shot("invited", true);
 
-  console.log("\nCustomer shops");
+  console.log("\nWalt looks around");
   const walt = await person("walt"), w = walt.page;
   await w.goto(link);
-  await walt.sees("Welcome, Walt");
+  await walt.sees("Welcome, Walt"); await walt.shot("welcome");
   await w.getByLabel("Password").fill("short");
-  await w.getByRole("button", { name: "Open the shop" }).click();
+  await button(w, "Open PRODEAL").click();
   ok("a short password is refused", w.url().includes("/welcome/"));
   await w.getByLabel("Password").fill("walts-long-password");
-  await w.getByRole("button", { name: "Open the shop" }).click();
+  await button(w, "Open PRODEAL").click();
   await w.waitForURL(`${BASE}/`);
-  await walt.sees("Your own private outfitter, Walt.");
-  await walt.shot("home"); await walt.fits("home");
-  ok("the dashboard is closed to customers", (await walt.go("/admin")) === 404 && (await walt.go("/admin/orders")) === 404);
-  await walt.go("/shop");
-  await w.getByPlaceholder("Search products and brands").fill("boot");
-  await w.keyboard.press("Enter");
-  await walt.sees("2 items", "search finds the two boots");
-  await w.goto(`${BASE}/shop`);
-  await w.getByRole("button", { name: "Filter" }).click();
-  await w.locator("dialog").getByLabel("Camping").check();
-  await walt.shot("filters");
-  await w.getByRole("button", { name: "Show results" }).click();
-  await w.waitForURL(/category=camping/);
-  await walt.sees("5 items", "filtering narrows the shop");
-  await walt.fits("the shop");
-  await walt.go("/p/sample-trail-lakeside-snow-boot");
-  ok("no program names reach the customer", !(await w.content()).includes("Sample program"));
-  await w.getByRole("button", { name: "Add to cart" }).click();
-  await walt.sees("Choose a size first.");
-  ok("a sold out size can't be chosen", await w.getByRole("radio", { name: "13", exact: true }).isDisabled());
-  await w.getByRole("radio", { name: "10.5", exact: true }).check();
-  await w.getByRole("button", { name: "Add to cart" }).click();
-  await walt.sees("Added to your cart");
-  await walt.shot("product"); await walt.fits("a product");
-  await walt.go("/p/sample-alpine-summit-knit-beanie");
-  await walt.sees("estimated", "an estimate says so");
-  await w.getByRole("radio", { name: "Pine", exact: true }).check();
-  await w.getByRole("button", { name: "Add to cart" }).click();
-  await walt.sees("Added to your cart");
-  await w.getByRole("button", { name: "Save Summit Knit Beanie" }).first().click();
-  await w.waitForTimeout(500);
-  await walt.go("/saved");
-  await walt.sees("Summit Knit Beanie", "saving works");
-  await w.getByLabel("List for Summit Knit Beanie").selectOption("+");
-  await w.getByPlaceholder("List name").fill("Birthday");
-  await w.getByRole("button", { name: "Add", exact: true }).click();
-  await w.getByRole("heading", { name: "Birthday" }).waitFor();
-  ok("saved items can be sorted into lists", true);
-  await walt.shot("saved"); await walt.fits("saved");
-  await walt.go("/cart");
-  await w.getByRole("button", { name: "One more" }).last().click();
-  await walt.sees("$163.40", "cart: 113.00 + 2 x 25.20 = 163.40");
-  await walt.shot("cart"); await walt.fits("the cart");
-  await w.getByRole("link", { name: "Continue" }).click();
-  await w.getByLabel("Anything to add?").fill("Tan is fine <b>if</b> they have it");
-  await walt.sees("nothing is charged", "checkout says nothing is charged");
-  await walt.shot("checkout"); await walt.fits("checkout");
-  await w.getByRole("button", { name: "Send order request" }).click();
-  await w.waitForURL(/\/orders\/1/);
-  await walt.sees("Your request is in");
-  await walt.shot("order"); await walt.fits("an order");
-  let mail = await db.emailMessage.findMany({ orderBy: { createdAt: "asc" } });
-  ok("the owner and the customer are each written to", mail.some((m) => m.to === "owner@example.test" && m.subject.includes("Order request #1 from Walt")) && mail.some((m) => m.to === "walt@example.test"));
-  const ownerMail = mail.find((m) => m.to === "owner@example.test");
-  ok("the order email is itemized", ["Lakeside Snow Boot", "Size 10.5", "$113.00", "Qty 2", "via Sample program", "$163.40"].every((t) => ownerMail.html.includes(t)));
-  ok("notes can't inject HTML into email", ownerMail.html.includes("&lt;b&gt;if&lt;/b&gt;"));
-  ok("the customer's email names no program", !mail.find((m) => m.to === "walt@example.test").html.includes("Sample program"));
-  await walt.go("/request?url=" + encodeURIComponent("https://www.example.com/p/mens-granite-fleece-vest-NF0A3C8D"));
-  ok("the name is read from the link", (await w.getByLabel("What is it?").inputValue()) === "Mens Granite Fleece Vest");
-  await w.getByLabel("Size").fill("L"); await w.getByLabel("Retail price").fill("120");
-  await w.getByRole("button", { name: "Send request" }).click();
-  await walt.sees("Being looked into");
-  await walt.shot("request"); await walt.fits("requests");
-
-  console.log("\nOwner confirms");
-  await owner.go("/admin");
-  await owner.sees("Order #1 from Walt Tester");
-  await owner.shot("today");
-  await o.getByText("Order #1 from Walt Tester").click();
-  await o.waitForURL(/orders\/1/);
-  await o.getByLabel("Price each").nth(1).fill("24");
-  await o.getByLabel("Your cost").first().fill("113"); await o.getByLabel("Your cost").nth(1).fill("24");
-  await o.getByLabel("Shipping").fill("9.95"); await o.getByLabel("Tax").fill("8.12");
-  await owner.sees("$179.07", "live total: 113 + 48 + 9.95 + 8.12 = 179.07");
-  await owner.shot("confirm"); await owner.fits("confirming an order");
-  await o.getByRole("button", { name: "Confirm and ask for payment" }).click();
-  await o.getByRole("heading", { name: "Payment" }).waitFor();
-  ok("confirming asks for payment", true);
+  await walt.sees("9 brands, each one checked by hand");
+  await walt.shot("home"); await walt.shot("home-full", true); await walt.fits("home");
+  ok("brands nobody confirmed aren't there", !/Tamarack|Bivvy|Zephyr/.test(await w.content()));
+  ok("and the programs are never named", !/Pine Pro|Staff Shop/.test(await w.content()));
+  ok("the dashboard is closed to him", (await walt.go("/admin")) === 404 && (await walt.go("/admin/requests/1")) === 404 && (await walt.go("/admin/brands")) === 404);
   await walt.go("/");
-  await walt.sees("Order #1 is confirmed at $179.07", "home points to the payment");
-  await walt.go("/orders/1");
-  ok("Venmo opens with the exact amount", (await w.getByRole("link", { name: "Open Venmo" }).getAttribute("href")) === "https://venmo.com/olive-owner?txn=pay&amount=179.07&note=PRODEAL%20%231");
-  await walt.shot("pay"); await walt.fits("paying");
-  await w.getByLabel("Paid already? Say how").selectOption("Venmo");
-  await w.getByRole("button", { name: "I've sent it" }).click();
-  await walt.sees("You sent payment by Venmo");
-  await owner.go("/admin/orders/1");
-  await owner.sees("says they sent it by Venmo");
-  await o.getByRole("button", { name: "Record payment" }).click();
-  await o.getByRole("button", { name: "Mark ordered" }).waitFor();
-  await o.getByRole("button", { name: "Mark ordered" }).click();
-  await o.getByLabel("Carrier").fill("UPS"); await o.getByLabel("Tracking number").fill("1Z999"); await o.getByLabel("Tracking link").fill("https://www.ups.com/track?tracknum=1Z999");
-  await owner.shot("tracking");
-  await o.getByRole("button", { name: "Mark shipped" }).click();
-  await o.getByRole("button", { name: "Mark delivered" }).waitFor();
-  await walt.go("/orders/1");
-  await walt.sees("On its way to you."); await walt.sees("1Z999");
-  await walt.shot("shipped");
-  await o.getByRole("button", { name: "Mark delivered" }).click();
-  await o.locator(".head .status", { hasText: "Delivered" }).waitFor();
-  await owner.shot("delivered"); await owner.fits("a finished order");
-  mail = await db.emailMessage.findMany({ where: { to: "walt@example.test" }, orderBy: { createdAt: "asc" } });
-  const subjects = mail.map((m) => m.subject);
-  ok("one email for every step", ["We have your request", "ready for payment", "is paid", "has been ordered", "has shipped", "was delivered"].every((s) => subjects.filter((x) => x.includes(s)).length === 1), subjects.join(" | "));
-  ok("the shipping email carries the tracking", mail.find((m) => m.subject.includes("shipped")).text.includes("1Z999"));
+  await w.getByLabel("Search brands").fill("fjord");
+  await walt.sees("1 of 9 brands", "search finds one as he types");
+  await w.getByLabel("Search brands").fill("");
+  await button(w, "Hiking").click();
+  await walt.sees("2 of 9 brands", "a category narrows it");
+  await w.getByRole("button", { name: "Keep Cairn in favorites" }).click();
+  await w.getByRole("link", { name: "North Ridge" }).click();
+  await w.waitForURL(/brands\/north-ridge/);
+  await w.goBack();
+  await walt.sees("2 of 9 brands", "going back lands where he was");
+  await button(w, "Hiking").click();
+  await button(w, "Favorites").click();
+  await walt.sees("1 of 9 brands", "favorites are kept");
+  await walt.shot("favorites");
+  await walt.go("/brands/north-ridge");
+  ok("the brand's own site is one tap away", (await w.getByRole("link", { name: "Browse north-ridge.example" }).getAttribute("href")) === "https://north-ridge.example/");
+  await walt.sees("Sale items and new releases."); await walt.sees("Two of each item a year.");
+  await walt.shot("brand", true); await walt.fits("a brand's page");
+  await walt.go("/brands/zephyr"); await walt.sees("Off the trail", "a brand that isn't confirmed has no page");
+  await walt.go("/brands/cairn"); await walt.shot("brand-no-logo", true);
 
-  console.log("\nOwner stocks the shop");
-  await owner.go("/admin/requests");
-  await owner.shot("requests"); await owner.fits("the requests list");
-  await o.getByRole("link", { name: "Add it to the shop" }).click();
-  await owner.sees("Walt Tester asked for this");
-  await o.getByLabel("Brand", { exact: true }).fill("Granite Test Co");
-  await o.getByLabel("Your set price").fill("66");
-  await o.locator('input[type="file"]').setInputFiles("public/sample/rain-shell.webp");
-  await o.getByAltText("Photo 1").waitFor();
-  await owner.shot("add-product"); await owner.fits("adding a product");
-  await o.getByRole("button", { name: "Add product" }).click();
-  await o.waitForURL(/saved=1/);
-  await owner.sees("$66, verified", "a set price is confirmed");
+  console.log("\nWalt asks");
   await walt.go("/request");
-  await w.getByRole("link", { name: "See your price" }).click();
-  await walt.sees("You save $54 (45%)");
-  ok("the uploaded photo shows", await w.locator(".gallery img").evaluate(async (i) => { await i.decode(); return i.naturalWidth > 0; }));
-  await walt.shot("requested-product");
-  ok("the customer hears it's in the shop", (await db.emailMessage.count({ where: { to: "walt@example.test", subject: { contains: "is in the shop" } } })) === 1);
-  const src = await w.locator(".gallery img").getAttribute("src");
-  ok("an uploaded photo is hidden from strangers", !(await fetch(BASE + src, { redirect: "manual" })).ok);
+  await walt.shot("request-empty", true); await walt.fits("the request form");
+  await w.getByLabel("Link to the product").fill("https://shop.north-ridge.example/p/ridgeline-rain-shell");
+  ok("the link fills in the brand and the name", (await w.locator("select[name=brand] option:checked").innerText()) === "North Ridge" && (await w.getByLabel("Product name").inputValue()) === "Ridgeline Rain Shell");
+  await w.getByLabel("Size").fill("Large"); await w.getByLabel("Color").fill("Moss");
+  await w.getByLabel("Listed price, each").fill("280");
+  await walt.sees("About $168", "the estimate is worked out as he types");
+  await w.getByLabel("Notes, if any").fill("Black if there's no moss.");
+  await walt.shot("request-filled", true);
+  await walt.ctx.setOffline(true);
+  await button(w, "Send request").click();
+  await walt.sees("Everything you typed is still here", "losing signal loses nothing");
+  ok("the fields are as he left them", (await w.getByLabel("Size").inputValue()) === "Large");
+  await walt.ctx.setOffline(false);
+  await button(w, "Send request").dblclick();
+  await w.waitForURL(/requests\/1\?sent=1/);
+  await walt.sees("Your request is in");
+  ok("two taps make one request", (await db.gearRequest.count()) === 1);
+  const text = w.getByRole("link", { name: "Text", exact: true });
+  ok("the text is addressed to the owner", (await text.getAttribute("href")).startsWith("sms:5550102030?&body="));
+  const words = await body(text);
+  ok("and already written", ["North Ridge Ridgeline Rain Shell", "Size Large, Moss, Qty 1", "$280.00", "https://shop.north-ridge.example/p/ridgeline-rain-shell", "Black if there's no moss.", `${BASE}/admin/requests/1`].every((x) => words.includes(x)), words);
+  ok("the email says the same", (await body(w.getByRole("link", { name: "Email", exact: true }))) === words);
+  await walt.shot("sent"); await walt.shot("sent-full", true); await walt.fits("a request");
+  await walt.go(`/request?text=${encodeURIComponent("Look at this https://elsewhere.example/p/old-camp-stove")}&title=Old%20Camp%20Stove`);
+  ok("a page shared from the phone is filled in", (await w.getByLabel("Product name").inputValue()) === "Old Camp Stove" && (await w.getByLabel("Link to the product").inputValue()).includes("elsewhere.example"));
+  await w.locator("select[name=brand]").selectOption("other"); await w.getByLabel("Which brand?").fill("Elsewhere");
+  await button(w, "Send request").click();
+  await w.waitForURL(/requests\/2/);
 
-  await owner.go("/admin/sources/new");
-  await o.getByLabel("Name").fill("Test Program"); await o.getByLabel("Usual % off").fill("40");
-  await o.getByRole("button", { name: "Add program" }).click();
-  await o.waitForURL(/saved=1/);
-  await owner.shot("program"); await owner.fits("a program");
-  await owner.go("/admin/import");
-  await o.getByLabel("Which program is it from?").selectOption({ label: "Test Program" });
-  await o.getByLabel("Or paste it here").fill("Alpha Test\nBeta Test\nGranite Test Co.\nAlpha test");
-  await o.getByRole("button", { name: "Check the list" }).click();
-  await owner.sees("3 brands ready.", "the preview catches the duplicate");
-  await owner.shot("import"); await owner.fits("importing");
-  await o.getByRole("button", { name: "Import 3" }).click();
-  await owner.sees("2 new brands, 0 updated", "a brand already on file isn't doubled");
-  await walt.go("/brands");
-  await walt.sees("Beta Test"); await walt.shot("brands"); await walt.fits("brands");
-  for (const path of ["products", "brands", "sources", "collections", "categories", "people", "more", "orders?show=all", "settings", "collections/new", "brands/new", "products/new"]) { ok(`/admin/${path} loads`, (await owner.go(`/admin/${path}`)) === 200); await owner.fits(`/admin/${path}`); await owner.shot(path.replace(/\W+/g, "-")); }
+  console.log("\nThe owner answers");
+  await owner.go("/");
+  await owner.sees("2 gear requests need you", "the owner sees it from any page");
+  await owner.shot("home-pending");
+  await o.getByRole("link", { name: /2 gear requests need you/ }).click();
+  await owner.sees("2 need you");
+  ok("and on the tab", (await o.locator(".tabs .count").innerText()).includes("2"));
+  await owner.shot("dashboard"); await owner.fits("the dashboard with requests");
+  await o.getByRole("link", { name: /Ridgeline Rain Shell/ }).click();
+  await o.waitForURL(/admin\/requests\/1/);
+  await owner.sees("Five of any one item a year.", "the program's rules are beside the quote");
+  await o.getByLabel("Price", { exact: true }).fill("168"); await o.getByLabel("Shipping").fill("9.50"); await o.getByLabel("Tax").fill("12.25");
+  await owner.shot("quote", true); await owner.fits("the quote form");
+  await button(o, "Quote $189.75").click();
+  ok("a quote needs the checks", (await db.gearRequest.findUnique({ where: { number: 1 } })).status === "REQUESTED");
+  await o.getByLabel("It’s in stock").check(); await o.getByLabel(/lets me buy|let me buy/).check();
+  await button(o, "Quote $189.75").click();
+  await owner.sees("Quoted. Now tell Walt");
+  ok("the message to Walt is written", (await body(o.getByRole("link", { name: "Text", exact: true }))).includes("$189.75 all in"));
+  await owner.shot("quoted");
+  await owner.go("/admin/requests/2");
+  await o.locator("summary", { hasText: "Decline it" }).click();
+  await o.getByLabel("Why, for Walt to read").fill("They only sell in stores.");
+  await button(o, "Decline it").click();
+  await owner.sees("Declined. Now tell Walt");
 
-  console.log("\nConnections");
-  await owner.go("/admin/connections");
-  await owner.sees("The brands come from each program’s public list", "it says where items and prices come from");
-  await owner.shot("connections"); await owner.fits("connections");
+  console.log("\nWalt says yes, and it arrives");
+  await walt.go("/");
+  await walt.sees("Your price is ready");
+  await walt.shot("home-quoted");
+  await walt.go("/requests/1");
+  await walt.shot("quoted", true); await walt.fits("a quote");
+  ok("he never sees how it's bought", !/Pine Pro|Staff Shop|giftable/i.test(await w.content()));
+  await button(w, "Yes, at $189.75").click();
+  await walt.sees("Venmo @olive-owner", "then he sees how to pay");
+  await walt.shot("accepted", true);
+  await walt.go("/requests/2"); await walt.sees("They only sell in stores."); await walt.shot("declined", true);
+  for (const [step, label] of [["paid", "How they paid"], ["ordered"], ["shipped", "Tracking number"], ["completed"]]) {
+    await owner.go("/admin/requests/1");
+    if (label) await o.getByLabel(label).fill(step === "paid" ? "Venmo" : "1Z999");
+    if (step === "shipped") { await o.getByLabel("Carrier").fill("UPS"); await o.getByLabel("Tracking link").fill("https://ups.example/1Z999"); }
+    if (step === "paid") await owner.shot("next-step", true);
+    await button(o, `Mark ${step}`).click();
+    await o.getByText(`${step[0].toUpperCase()}${step.slice(1)}. Now tell Walt`).waitFor();
+    if (step === "shipped") { await walt.go("/requests/1"); await walt.sees("1Z999"); await walt.shot("shipped", true); }
+  }
+  await walt.go("/requests"); await walt.sees("Completed"); await walt.shot("requests"); await walt.fits("his requests");
+  await owner.go("/admin"); await owner.sees("You’re all caught up."); await owner.shot("dashboard-done", true);
+  await owner.go("/"); ok("nothing says it's waiting any more", (await o.locator(".due").count()) === 0);
+  ok("no email was written while it's off", (await db.emailMessage.count()) === 0);
 
-  await o.getByRole("link", { name: /The North Face/ }).click();
-  await o.getByRole("button", { name: "Set it up" }).click();
-  await owner.sees("Live, from its public store");
-  await db.discountSource.update({ where: { slug: "the-north-face" }, data: { defaultBps: 5000 } });
-  await o.getByRole("button", { name: "Refresh now" }).click();
-  await owner.sees("3 new items added.", "one tap stocks the shop from the store");
-  await owner.shot("live"); await owner.fits("the live connection");
-  const shopper = async (path) => (await w.request.get(`${BASE}${path}`)).text();
-  const jacket = "/p/the-north-face-mens-test-ridge-down-jacket";
-  await w.route("https://cdn.trychannel3.com/**", (r) => r.fulfill({ path: "public/sample/rain-shell.webp" }));
-  await walt.go(jacket);
-  await walt.sees("$150"); await walt.sees("Estimated purchase price"); await walt.sees("You save $150 (50%)"); await walt.sees("checked just now"); await walt.sees("On sale at The North Face today, from $240.");
-  await walt.shot("live-item"); await walt.fits("a live item");
-  ok("shoppers don't see how it's read", !/channel3\.ai|Refresh now|expertvoice|prolink/i.test(await shopper(jacket)));
-  await db.product.updateMany({ where: { retailIds: { isEmpty: false } }, data: { retailAt: new Date(Date.now() - 5 * 36e5), retailTriedAt: null } });
-  for (const p of store.filter((p) => p.id.startsWith("aaa"))) p.offers[0].price = { price: 320, compare_at_price: null, currency: "USD" };
-  storeDown = true; await walt.go(jacket);
-  await walt.sees("when last checked, 5 hours ago", "with the store out of reach it says when it last looked"); await walt.sees("$150");
-  storeDown = false; await db.product.updateMany({ data: { retailTriedAt: null } });
-  await walt.go(jacket); await walt.sees("$160", "opening it again brings the new price"); await walt.sees("Live");
-  await walt.go("/shop?fit=women"); ok("women's leaves out men's", !(await w.content()).includes("Ridge Down Jacket") && (await w.content()).includes("Test Trail Shoes"));
-  await walt.shot("womens"); await walt.fits("the shop for women");
-  ok("the daily look works", (await (await fetch(`${BASE}/api/cron/retail`, { headers: { authorization: "Bearer cron-test" } })).json()).failed === 0);
+  if (SHOTS) {
+    console.log("\nOn a wide screen");
+    for (const [who, name, paths] of [[walt, "walt-wide", ["/", "/brands/north-ridge", "/request", "/requests/1"]], [owner, "owner-wide", ["/admin", "/admin/brands", "/admin/requests/1"]]]) {
+      const wide = await person(name, { viewport: { width: 1360, height: 860 } });
+      await wide.ctx.addCookies(await who.ctx.cookies());
+      for (const p of paths) { await wide.go(p); await wide.page.waitForLoadState("networkidle"); await wide.shot(p.replace(/\W+/g, "-") || "home", true); await wide.fits(`${p} on a wide screen`); }
+    }
+  }
+  console.log("\nTaking things away");
+  await db.program.update({ where: { name: "Staff Shop" }, data: { policy: "MEMBER_ONLY" } });
+  await walt.go("/"); await walt.sees("7 brands, each one checked by hand", "a program that turns out to be own use takes its brands down");
+  await owner.go("/admin/brands"); await o.getByLabel("Search brands").fill("cairn"); await o.getByRole("link", { name: "Cairn" }).click();
+  await o.waitForURL(/brands\/c/);
+  o.once("dialog", (d) => d.accept()); await button(o, "Remove").click(); await o.waitForURL(`${BASE}/admin/brands`);
+  await walt.go("/brands/cairn"); await walt.sees("Off the trail", "a brand can be removed");
+  const eve = await person("eve");
+  await owner.go("/admin/people"); await o.getByLabel("Name").fill("Eve Other"); await o.getByLabel("Email").fill("eve@example.test"); await button(o, "Invite").click();
+  await eve.page.goto(await o.locator(".linkbox code").innerText()); await eve.page.getByLabel("Password").fill("eves-long-password"); await button(eve.page, "Open PRODEAL").click(); await eve.page.waitForURL(`${BASE}/`);
+  await eve.go("/requests/1"); await eve.sees("Off the trail", "nobody sees someone else's request");
+  ok("not a word of it", !(await eve.page.content()).includes("Ridgeline"));
+  await owner.go("/admin/people"); await o.locator("details", { hasText: "Eve Other" }).locator("summary").click();
+  o.once("dialog", (d) => d.accept()); await button(o, "Turn off access").click(); await owner.sees("signed out everywhere");
+  await eve.go("/"); ok("turning off access signs them out", eve.page.url().includes("/login"));
 
-  await owner.go("/admin/connections/expertvoice");
-  await o.getByRole("button", { name: "Set it up" }).click();
-  await owner.sees("No discount entered, so items show at retail", "it says when a discount isn't known");
-  await o.locator("summary", { hasText: "Paste a whole page" }).click();
-  const copied = "Helmets\nOpen Peak\nGift Shell\nMSRP $400.00\nYour price $233.00\nQuick view\nOpen Peak\nCamp Hat\nSold out\nMSRP $40.00\nYour price $22.00\nOpen Peak\nCamp Sock\nMSRP $20.00\nAbout us";
-  const pastePage = () => o.getByLabel("Paste the page here").evaluate((box, text) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData("text/plain", text); clipboardData.setData("text/html", '<a href="https://www.expertvoice.com/product/77">Open Peak Gift Shell</a>');
-    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  }, copied);
-  await pastePage();
-  await owner.sees("3 items found.", "one paste finds every item");
-  ok("prices land where they belong", (await o.locator('[name="msrp:0"]').inputValue()) === "400" && (await o.locator('[name="price:0"]').inputValue()) === "233" && (await o.locator('[name="brand:0"]').inputValue()) === "Open Peak");
-  ok("what's missing isn't made up, or picked", (await o.locator('[name="price:2"]').inputValue()) === "" && !(await o.locator('[name="item"]').nth(2).isChecked()));
-  await o.locator("#paste summary").scrollIntoViewIfNeeded(); await owner.shot("paste"); await owner.fits("a pasted page");
-  await o.locator('[name="item"]').nth(2).check(); await o.getByRole("button", { name: "Add what’s checked" }).click();
-  await owner.sees("Camp Sock: your price is missing."); ok("nothing is half saved", (await db.product.count({ where: { brand: { name: "Open Peak" } } })) === 0);
-  await o.locator('[name="item"]').nth(2).uncheck(); await o.getByRole("button", { name: "Add what’s checked" }).click();
-  await owner.sees("2 added. They're in the shop.");
-  const kept = await db.productOffer.findFirst({ where: { product: { name: "Gift Shell" } } });
-  ok("its link there is kept for the owner", kept.url === "https://www.expertvoice.com/product/77" && kept.confidence === "CONFIRMED");
-  await owner.go("/admin/connections/expertvoice"); await owner.shot("connection"); await owner.fits("a connection");
-  const all = (await Promise.all(["/", "/shop", "/shop?q=peak", "/brands", "/p/open-peak-gift-shell", "/brands/open-peak"].map(shopper))).join("");
-  ok("they're in the shop, with no word of where from", all.includes("Gift Shell") && all.includes("$233") && !/expertvoice/i.test(all));
-  await walt.go("/p/open-peak-gift-shell"); await walt.sees("Verified price"); await walt.sees("You save $167"); await walt.shot("verified");
-  await walt.go("/p/open-peak-camp-hat"); await walt.sees("Not available right now", "a sold-out mark comes along");
-  await db.productOffer.updateMany({ where: { product: { name: "Gift Shell" } }, data: { lastVerifiedAt: new Date(Date.now() - 20 * 864e5) } });
-  await owner.go("/admin"); await owner.sees("1 item to check at ExpertVoice"); await owner.shot("today-due");
-  await o.getByText("1 item to check at ExpertVoice").click();
-  await o.getByRole("heading", { name: "1 to check again" }).waitFor();
-  await o.locator("summary", { hasText: "Gift Shell" }).click();
-  await o.locator("details[open]", { hasText: "Gift Shell" }).getByLabel("Your price").fill("229");
-  await owner.shot("check"); await owner.fits("checking an item");
-  await o.getByRole("button", { name: "Checked today" }).first().click();
-  await o.getByRole("heading", { name: "Prices you entered" }).waitFor();
-  ok("checking it updates the shop", (await shopper("/p/open-peak-gift-shell")).includes("$229"));
-  await owner.go("/admin/connections/outdoor-prolink");
-  await o.getByRole("button", { name: "Set it up" }).click();
-  await o.locator("summary", { hasText: "Bring in a list" }).click(); await o.getByRole("link", { name: "Paste a brand list" }).click();
-  await o.waitForURL(/from=/);
-  ok("the list form already knows its program", (await o.getByLabel("Which program is it from?").locator("option:checked").innerText()) === "Outdoor Prolink");
-  await o.getByLabel("Or paste it here").fill("Wide Two\nWide Three");
-  await o.getByRole("button", { name: "Check the list" }).click(); await o.getByRole("button", { name: "Import 2" }).click();
-  await owner.sees("2 new brands");
-  ok("eligible brands join the shop's list", /Wide Two/.test(await shopper("/brands")));
-  // From there a brand's items arrive by themselves, priced from the program's discount.
-  const tent = structuredClone(store.find((p) => p.id === "aaa111"));
-  store.push({ ...tent, id: "tent1", title: "Wide Two Lookout Tent", brands: [{ id: "w", name: "Wide Two" }], gender: null, variants: { options: [], selected: [] }, category: { title: "Tents", slug: "tents", path: [] }, offers: [{ ...tent.offers[0], domain: "rei.com", price: { price: 400, compare_at_price: null, currency: "USD" } }] });
-  await db.discountSource.update({ where: { slug: "outdoor-prolink" }, data: { defaultBps: 3000 } });
-  await owner.go("/admin/connections/outdoor-prolink");
-  await o.getByRole("button", { name: "Refresh now" }).click(); await owner.sees("1 new item added.", "a program's brands stock themselves");
-  await owner.go("/admin/connections/outdoor-prolink"); ok("a brand with nothing reliable is named", /Wide Three\./.test(await o.locator("details", { hasText: "No reliable listings" }).textContent()));
-  await owner.shot("program-live"); await owner.fits("a program's page");
-  const lookout = await shopper("/p/wide-two-lookout-tent");
-  ok("at an estimated price, with no program named", lookout.includes("$280") && lookout.includes("Estimated purchase price") && !/prolink|channel3\.ai/i.test(lookout));
-  ok("and no way into the owner's side", !lookout.includes("/admin/"));
-  await owner.go("/p/wide-two-lookout-tent"); await owner.shot("owner-item"); await owner.fits("an item as the owner sees it");
-  await o.getByRole("link", { name: "compare programs" }).click(); await owner.sees("Program prices", "the owner can compare programs from an item");
-  await owner.go("/brands/wide-two"); await o.getByRole("link", { name: "Change its programs or discount" }).click(); await o.locator("summary", { hasText: "Outdoor Prolink" }).click(); await owner.sees("Use Outdoor Prolink for Wide Two", "and correct a brand from its page");
-  await owner.go("/admin/connections/outdoor-prolink");
-  const review = async () => { await o.locator("summary", { hasText: "Brands on file" }).click(); };
-  await review(); await o.getByLabel("Wide Two, % off").fill("45"); await owner.shot("program-brands"); await owner.fits("the brand review");
-  await o.getByRole("button", { name: "Save brands" }).click(); await owner.sees("Saved 1 change.");
-  ok("a brand's own discount counts instead", (await shopper("/p/wide-two-lookout-tent")).includes("$220"));
-  await owner.go("/admin/connections/outdoor-prolink"); await review();
-  await o.locator('.brand-rates input[name="on"]').nth(1).uncheck(); await o.getByRole("button", { name: "Save brands" }).click(); await owner.sees("The shop follows right away.");
-  await walt.go("/p/wide-two-lookout-tent"); await walt.sees("Off the trail", "a brand he can't buy leaves the shop");
-  // What the owner does on a phone: share a link, paste the page, check, add.
-  const page2 = "https://www.expertvoice.com/product/open-peak-ridge-parka?color=moss&ref=1";
-  await owner.go(`/admin/add?url=${encodeURIComponent(page2)}`);
-  const form2 = o.locator("form", { has: o.getByRole("button", { name: "Add item" }) });
-  ok("a shared link arrives whole", (await form2.getByLabel("Link to it there").inputValue()) === page2);
-  ok("and names the item", (await form2.getByLabel("Brand").inputValue()) === "Open Peak" && (await form2.getByLabel("Name").inputValue()) === "Ridge Parka");
-  await form2.getByLabel("Paste the page").fill("Open Peak\nRidge Parka\nMSRP $500.00\nYour price $275.00\nSave $225\nSize\nM\nL");
-  await owner.sees("Filled in. Check it against the page.");
-  ok("the pasted page fills the form", (await form2.getByLabel("Retail price").inputValue()) === "500" && (await form2.getByLabel("Your price").inputValue()) === "275" && (await form2.getByLabel("Sizes").inputValue()) === "M, L");
-  await owner.shot("shared"); await owner.fits("adding a shared item");
-  await form2.getByRole("button", { name: "Add item" }).click(); await form2.getByText("Added, and in the shop.").waitFor();
-  const parka = await shopper("/p/open-peak-ridge-parka");
-  ok("he sees it, not where it's from", parka.includes("$275") && !/expertvoice/i.test(parka));
-  await owner.go(`/admin/add?text=${encodeURIComponent(`Look at this ${page2}`)}`);
-  ok("sharing it again opens its price", await o.locator("details[open]", { hasText: "Ridge Parka" }).getByLabel("Your price").inputValue() === "275");
-  await owner.go("/admin/add?url=https%3A%2F%2Fexample.com%2Fp%2Fwool-camp-hat");
-  ok("a link from anywhere else starts a product", o.url().includes("/admin/products/new?url="));
-  await owner.go("/admin/connections"); await o.locator("summary", { hasText: "Set it up on iPhone" }).click(); await o.getByText("Show in Share Sheet").scrollIntoViewIfNeeded();
-  await owner.shot("phone"); await owner.fits("phone steps");
-  ok("a customer can't use the share address", (await walt.go("/admin/add?url=https%3A%2F%2Fwww.expertvoice.com%2Fx")) === 404);
-
-  ok("connections are closed to customers", (await walt.go("/admin/connections")) === 404 && (await walt.go("/admin/connections/expertvoice")) === 404);
-
-  console.log("\nKeeping people apart");
-  const eve = await db.user.create({ data: { name: "Eve Other", email: "eve@example.test" } });
-  const evePerson = await person("eve");
-  await owner.go("/admin/people");
-  await o.locator("summary", { hasText: "Eve Other" }).click();
-  await o.getByRole("button", { name: "New sign-in link" }).locator("visible=true").click();
-  await evePerson.page.goto(await o.locator(".linkbox code").innerText());
-  await evePerson.page.getByLabel("Password").fill("eves-long-password"); await evePerson.page.getByRole("button", { name: "Open the shop" }).click();
-  await evePerson.page.waitForURL(`${BASE}/`);
-  // The status is already sent by the time a streamed page finds nothing, so what counts is every byte that arrived.
-  const evesView = await (await evePerson.page.request.get(`${BASE}/orders/1`)).text();
-  await evePerson.go("/orders/1");
-  await evePerson.sees("Off the trail", "one customer can't open another's order");
-  ok("and nothing of it is sent", !/Lakeside|179\.07|1Z999|olive-owner|Walt/.test(evesView), evesView.match(/.{60}(Lakeside|179\.07|1Z999|olive-owner|Walt).{60}/)?.[0]);
-  await owner.go("/admin/people");
-  o.on("dialog", (d) => d.accept());
-  await o.locator("summary", { hasText: "Eve Other" }).click();
-  await o.getByRole("button", { name: "Turn off access" }).locator("visible=true").click();
-  await owner.sees("signed out everywhere");
-  await evePerson.go("/shop");
-  ok("turning off access signs them out", evePerson.page.url().includes("/login"));
-  await evePerson.page.getByLabel("Email").fill("eve@example.test"); await evePerson.page.getByLabel("Password").fill("eves-long-password"); await evePerson.page.getByRole("button", { name: "Sign in" }).click();
-  await evePerson.sees("don't match", "and they can't sign back in");
-  void eve;
-
-  await owner.go("/admin/settings");
-  await o.getByRole("button", { name: "Remove the samples" }).click();
-  await owner.sees("13 sample items removed.");
-  await walt.go("/"); await walt.shot("home-real"); await walt.fits("home with no samples");
-  await walt.go("/orders/1"); await walt.sees("Lakeside Snow Boot", "an old order keeps its items after the product is gone");
-  await walt.go("/account");
-  await w.getByRole("button", { name: "Sign out" }).click(); await w.waitForURL(/login/);
-  await walt.shot("login");
+  await walt.go("/account"); await walt.shot("account", true);
+  await button(w, "Sign out").click(); await w.waitForURL(/login/); await walt.shot("login");
   ok("signing out works", true);
 } catch (error) {
   problems.push(error.message);

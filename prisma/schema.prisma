@@ -29,10 +29,8 @@ model User {
   lastSeenAt   DateTime?
   sessions     Session[]
   accessLinks  AccessLink[]
-  cartItems    CartItem[]
-  wishlist     WishlistItem[]
-  orders       Order[]
-  requests     ItemRequest[]
+  favorites    Favorite[]
+  requests     GearRequest[]
 }
 
 model Session {
@@ -65,262 +63,77 @@ model RateLimit {
   windowStart DateTime @default(now())
 }
 
-// ------------------------------------------------- brands and discounts
+// ------------------------------------------------- brands and programs
 
-enum SourceKind {
-  DIRECTORY // a platform that lists many brands
-  BRAND // one brand's own program
-  RETAILER // a store-wide discount on whatever that store carries
-}
-
-/// How sure we are that a discount is real.
-enum Confidence {
-  REPORTED // stated by the owner, not yet checked at the source
-  CONFIRMED // checked at the source
-}
-
-/// Whether the program lets the owner buy for someone else.
+/// Whether a program lets the owner buy for someone else.
 enum RecipientPolicy {
-  UNREVIEWED
-  ALLOWED // buying for family or as a gift is permitted
-  MEMBER_ONLY // only the member's own use: never offered to customers
-  GIFTABLE_ONLY // the member's own use, except items marked giftable and friends-and-family events
+  UNREVIEWED // nobody has read the rules yet: its brands aren't listed either
+  ALLOWED // buying for family is permitted
+  MEMBER_ONLY // only the member's own use: its brands are never listed or quoted
+  GIFTABLE_ONLY // only items marked giftable, or during a friends-and-family event
 }
 
-model DiscountSource {
-  id                 String          @id @default(cuid())
-  slug               String          @unique
-  name               String
-  kind               SourceKind
-  websiteUrl         String?
-  /// Applied to a linked brand that has no rate of its own.
-  defaultBps         Int?
-  confidence         Confidence      @default(REPORTED)
-  recipientPolicy    RecipientPolicy @default(UNREVIEWED)
-  /// Size of the program's directory as reported, not a count of our records.
-  reportedBrandCount Int?
-  restrictions       String?
-  notes              String?
-  active             Boolean         @default(true)
-  expiresAt          DateTime?
-  lastVerifiedAt     DateTime?
-  /// When its brands or prices were last brought in by hand. Nothing here syncs by itself.
-  refreshedAt        DateTime?
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
-  brandOffers        BrandOffer[]
-  productOffers      ProductOffer[]
+/// Where a discount comes from, and that membership's rules. Owner only.
+model Program {
+  id         String          @id @default(cuid())
+  name       String          @unique
+  websiteUrl String?
+  policy     RecipientPolicy @default(UNREVIEWED)
+  /// Shown beside every quote bought through it.
+  rules      String          @default("")
+  notes      String          @default("")
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  brands     Brand[]
 }
 
+/// A brand is listed only once its discount is confirmed by hand (see lib/brands.ts).
 model Brand {
-  id             String       @id @default(cuid())
-  slug           String       @unique
-  /// Lowercased, punctuation-free name: how the same brand from two sources is recognised.
-  matchKey       String       @unique
-  name           String
-  blurb          String?
-  websiteUrl     String?
-  featured       Boolean      @default(false)
-  hidden         Boolean      @default(false)
-  isSample       Boolean      @default(false)
-  /// When public stores were last searched for everything it makes, and when that was last started.
-  catalogAt      DateTime?
-  catalogTriedAt DateTime?
-  /// Listings that search found and left out: no clear regular price, size or photo.
-  catalogSkipped Int          @default(0)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  offers         BrandOffer[]
-  products       Product[]
+  id           String        @id @default(cuid())
+  slug         String        @unique
+  /// Lowercased, punctuation-free name, so a brand can't be added twice.
+  matchKey     String        @unique
+  name         String
+  blurb        String?
+  websiteUrl   String?
+  logoUrl      String?
+  /// Slugs from lib/categories.ts.
+  categories   String[]      @default([])
+  /// The typical discount, or its low end when it varies.
+  minBps       Int?
+  /// The high end when it varies.
+  maxBps       Int?
+  /// When the owner last checked that discount in their own account. Null means not confirmed.
+  confirmedAt  DateTime?
+  /// What the discount doesn't cover. Shown to the requester.
+  exclusions   String        @default("")
+  /// Limits on buying: quantities, who it can be for. Shown to the requester.
+  restrictions String        @default("")
+  hidden       Boolean       @default(false)
+  /// Owner only.
+  notes        String        @default("")
+  programId    String?
+  program      Program?      @relation(fields: [programId], references: [id], onDelete: SetNull)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  favorites    Favorite[]
+  requests     GearRequest[]
+
+  @@index([programId])
 }
 
-/// One source's discount on one brand. Overlapping sources each keep their own row.
-model BrandOffer {
-  id                 String         @id @default(cuid())
-  brandId            String
-  brand              Brand          @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  sourceId           String
-  source             DiscountSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
-  /// The rate, or the low end when the discount varies.
-  minBps             Int?
-  /// The high end when the discount varies.
-  maxBps             Int?
-  confidence         Confidence     @default(REPORTED)
-  excludedCategories String[]       @default([])
-  exclusions         String?
-  /// A friends-and-family event: its own rate, and when it ends. Only then may a GIFTABLE_ONLY program's brand be offered.
-  giftBps            Int?
-  giftUntil          DateTime?
-  active             Boolean        @default(true)
-  expiresAt          DateTime?
-  lastVerifiedAt     DateTime?
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
+model Favorite {
+  userId    String
+  brandId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brand     Brand    @relation(fields: [brandId], references: [id], onDelete: Cascade)
 
-  @@unique([brandId, sourceId])
-  @@index([sourceId])
-}
-
-// --------------------------------------------------------------- catalog
-
-enum CategoryKind {
-  ACTIVITY
-  TYPE
-}
-
-model Category {
-  id       String            @id @default(cuid())
-  slug     String            @unique
-  name     String
-  kind     CategoryKind
-  sort     Int               @default(0)
-  products ProductCategory[]
-}
-
-enum ProductStatus {
-  DRAFT
-  ACTIVE
-  ARCHIVED
-}
-
-enum Availability {
-  UNKNOWN // not checked: the order request will confirm it
-  AVAILABLE
-  UNAVAILABLE
-}
-
-model Product {
-  id              String              @id @default(cuid())
-  slug            String              @unique
-  brandId         String
-  brand           Brand               @relation(fields: [brandId], references: [id], onDelete: Restrict)
-  name            String
-  description     String              @default("")
-  /// [{ label, value }]
-  specs           Json                @default("[]")
-  msrpCents       Int
-  status          ProductStatus       @default(DRAFT)
-  availability    Availability        @default(UNKNOWN)
-  isSample        Boolean             @default(false)
-  featured        Boolean             @default(false)
-  sourceUrl       String?
-  /// The importing catalog's own id, so a re-import updates instead of duplicating.
-  externalId      String?             @unique
-  /// A price set by hand. Beats every source until it is cleared or expires.
-  overrideCents   Int?
-  overrideNote    String?
-  overrideUntil   DateTime?
-  /// Lowercased name, brand and categories for search.
-  searchText      String              @default("")
-  lastVerifiedAt  DateTime?
-  /// Its public listings, when it's kept current from them. Empty for everything entered by hand.
-  retailIds       String[]            @default([])
-  /// The store its public price and stock were last seen at, as a domain.
-  retailStore     String?
-  /// What that store charges anyone today, while it is less than msrpCents.
-  retailSaleCents Int?
-  retailAt        DateTime?
-  /// When a lookup was last started, so visitors don't all ask at once.
-  retailTriedAt   DateTime?
-  publishedAt     DateTime?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-  images          ProductImage[]
-  variants        Variant[]
-  categories      ProductCategory[]
-  offers          ProductOffer[]
-  collections     CollectionProduct[]
-  cartItems       CartItem[]
-  wishlist        WishlistItem[]
-  orderItems      OrderItem[]
-  requests        ItemRequest[]
-
-  @@index([status, publishedAt])
+  @@id([userId, brandId])
   @@index([brandId])
 }
 
-model ProductCategory {
-  productId  String
-  categoryId String
-  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-
-  @@id([productId, categoryId])
-  @@index([categoryId])
-}
-
-model ProductImage {
-  id        String  @id @default(cuid())
-  productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  url       String
-  alt       String  @default("")
-  credit    String?
-  sort      Int     @default(0)
-
-  @@index([productId])
-}
-
-model Variant {
-  id           String       @id @default(cuid())
-  productId    String
-  product      Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
-  size         String       @default("")
-  color        String       @default("")
-  availability Availability @default(UNKNOWN)
-  sort         Int          @default(0)
-
-  @@unique([productId, size, color])
-}
-
-/// A source's terms for one product: an exact price, its own rate, or an exclusion.
-model ProductOffer {
-  id             String         @id @default(cuid())
-  productId      String
-  product        Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
-  sourceId       String
-  source         DiscountSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
-  priceCents     Int?
-  bps            Int?
-  excluded       Boolean        @default(false)
-  /// The item's page at the program. Owner only.
-  url            String?
-  /// When the owner last saw this item marked giftable at the source. Null when it isn't.
-  giftSeenAt     DateTime?
-  confidence     Confidence     @default(REPORTED)
-  expiresAt      DateTime?
-  lastVerifiedAt DateTime?
-  updatedAt      DateTime       @updatedAt
-
-  @@unique([productId, sourceId])
-}
-
-model Collection {
-  id        String              @id @default(cuid())
-  slug      String              @unique
-  title     String
-  subtitle  String              @default("")
-  imageUrl  String?
-  imageAlt  String              @default("")
-  published Boolean             @default(true)
-  /// Months (1 to 12) in which the home page leads with this collection.
-  months    Int[]               @default([])
-  sort      Int                 @default(0)
-  products  CollectionProduct[]
-}
-
-model CollectionProduct {
-  collectionId String
-  productId    String
-  sort         Int        @default(0)
-  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
-  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
-
-  @@id([collectionId, productId])
-  @@index([productId])
-}
-
-/// Photos uploaded from the dashboard. Served only to signed-in people.
+/// Logos. Served only to signed-in people.
 model Media {
   id        String   @id @default(cuid())
   mime      String
@@ -330,197 +143,77 @@ model Media {
   createdAt DateTime @default(now())
 }
 
-// -------------------------------------------------------------- shopping
+// --------------------------------------------------------- gear requests
 
-model CartItem {
-  id        String   @id @default(cuid())
-  userId    String
-  productId String
-  size      String   @default("")
-  color     String   @default("")
-  quantity  Int
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, productId, size, color])
-}
-
-model WishlistItem {
-  id             String   @id @default(cuid())
-  userId         String
-  productId      String
-  /// The person's own grouping, "" for ungrouped.
-  list           String   @default("")
-  /// The price shown when it was saved, to notice real changes later.
-  savedCents     Int?
-  savedConfirmed Boolean  @default(false)
-  createdAt      DateTime @default(now())
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, productId])
-}
-
-enum RequestStatus {
-  OPEN
-  ADDED
+enum GearStatus {
+  REQUESTED
+  QUOTED
+  ACCEPTED
+  PAID
+  ORDERED
+  SHIPPED
+  COMPLETED
   DECLINED
 }
 
-/// "Can you get me this?": a link to something not in the shop.
-model ItemRequest {
-  id          String        @id @default(cuid())
-  userId      String
-  url         String
-  title       String        @default("")
-  brandName   String        @default("")
-  retailCents Int?
-  size        String        @default("")
-  color       String        @default("")
-  quantity    Int           @default(1)
-  notes       String        @default("")
-  status      RequestStatus @default(OPEN)
-  reply       String        @default("")
-  productId   String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product     Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
-
-  @@index([userId])
-  @@index([status])
-}
-
-// ---------------------------------------------------------------- orders
-
-enum OrderStatus {
-  REQUESTED
-  CONFIRMED
-  AWAITING_PAYMENT
-  PAYMENT_RECEIVED
-  ORDERED
-  SHIPPED
-  DELIVERED
-  CANCELED
-}
-
-enum PriceState {
-  CONFIRMED
-  ESTIMATED
-  UNPRICED
-}
-
-model Order {
-  id             String       @id @default(cuid())
-  number         Int          @unique @default(autoincrement())
-  /// Sent by the checkout form, so a double tap cannot place two orders.
-  clientKey      String       @unique
+/// One product someone asked for. The brand's name and the estimate are frozen when it's sent.
+model GearRequest {
+  id             String         @id @default(cuid())
+  number         Int            @unique @default(autoincrement())
+  /// Sent by the form, so a double tap or a retry can't make two.
+  clientKey      String         @unique
   userId         String
-  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  status         OrderStatus  @default(REQUESTED)
-  note           String       @default("")
-  /// Null until known. Zero means free.
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  brandId        String?
+  brand          Brand?         @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  brandName      String
+  product        String
+  url            String
+  size           String         @default("")
+  color          String         @default("")
+  quantity       Int            @default(1)
+  notes          String         @default("")
+  /// Everything below in cents is per unit, except shipping, tax and the total.
+  retailCents    Int?
+  estLowCents    Int?
+  estHighCents   Int?
+  status         GearStatus     @default(REQUESTED)
+  priceCents     Int?
   shippingCents  Int?
   taxCents       Int?
-  /// Fixed when the owner confirms the order.
-  confirmedTotal Int?
-  /// The owner's message to the customer.
-  message        String       @default("")
-  /// The customer tapped "I've sent it".
-  paymentSentAt  DateTime?
-  paymentSentVia String?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  items          OrderItem[]
-  events         OrderEvent[]
-  payments       Payment[]
-  shipments      Shipment[]
+  totalCents     Int?
+  /// The owner's words with the quote.
+  message        String         @default("")
+  /// When the owner checked stock and that the program allows this purchase. No quote without it.
+  checkedAt      DateTime?
+  /// How it's being bought. Owner only.
+  programName    String         @default("")
+  paidVia        String         @default("")
+  carrier        String         @default("")
+  trackingNumber String         @default("")
+  trackingUrl    String         @default("")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  events         RequestEvent[]
 
   @@index([userId])
   @@index([status])
 }
 
-/// A snapshot: later catalog changes never rewrite an order.
-model OrderItem {
-  id          String     @id @default(cuid())
-  orderId     String
-  order       Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId   String?
-  product     Product?   @relation(fields: [productId], references: [id], onDelete: SetNull)
-  name        String
-  brandName   String
-  imageUrl    String?
-  sourceUrl   String?
-  isSample    Boolean    @default(false)
-  size        String     @default("")
-  color       String     @default("")
-  quantity    Int
-  msrpCents   Int
-  /// What the customer saw when they asked.
-  quotedCents Int?
-  quotedState PriceState
-  /// Which source that price came from. Owner only.
-  sourceName  String?
-  /// How the owner will buy it: a program's id, or "retail" for an ordinary purchase. Null until chosen. Owner only.
-  buyWith     String?
-  /// What the customer pays, set on confirmation.
-  finalCents  Int?
-  /// What the owner paid the retailer, per unit. Owner only.
-  costCents   Int?
-  /// Could not be supplied: kept on the order, left out of the total.
-  removed     Boolean    @default(false)
-  sort        Int        @default(0)
+model RequestEvent {
+  id        String      @id @default(cuid())
+  requestId String
+  request   GearRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  status    GearStatus?
+  text      String      @default("")
+  /// Owner-only entries never reach the requester.
+  internal  Boolean     @default(false)
+  createdAt DateTime    @default(now())
 
-  @@index([orderId])
-}
-
-model OrderEvent {
-  id        String       @id @default(cuid())
-  orderId   String
-  order     Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  status    OrderStatus?
-  text      String       @default("")
-  /// Owner-only entries are never sent to the customer.
-  internal  Boolean      @default(false)
-  createdAt DateTime     @default(now())
-
-  @@index([orderId])
-}
-
-model Payment {
-  id         String   @id @default(cuid())
-  orderId    String
-  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  method     String
-  cents      Int
-  reference  String   @default("")
-  receivedAt DateTime @default(now())
-
-  @@index([orderId])
-}
-
-model Shipment {
-  id             String   @id @default(cuid())
-  orderId        String
-  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  carrier        String   @default("")
-  trackingNumber String   @default("")
-  url            String   @default("")
-  createdAt      DateTime @default(now())
-
-  @@index([orderId])
+  @@index([requestId])
 }
 
 // -------------------------------------------------------------- settings
-
-model PaymentMethod {
-  /// venmo, zelle, cashapp or paypal
-  id           String  @id
-  handle       String  @default("")
-  instructions String  @default("")
-  enabled      Boolean @default(false)
-}
 
 model Setting {
   key   String @id
@@ -533,7 +226,7 @@ enum EmailStatus {
   FAILED
 }
 
-/// Every message is written here first, so a mail outage never loses one.
+/// Automatic email is optional. When it's on, every message is written here first.
 model EmailMessage {
   id        String      @id @default(cuid())
   to        String
@@ -541,7 +234,6 @@ model EmailMessage {
   html      String
   text      String
   replyTo   String?
-  orderId   String?
   status    EmailStatus @default(PENDING)
   attempts  Int         @default(0)
   error     String      @default("")
@@ -549,15 +241,4 @@ model EmailMessage {
   sentAt    DateTime?
 
   @@index([status])
-}
-
-model ImportRun {
-  id        String   @id @default(cuid())
-  kind      String
-  filename  String
-  created   Int
-  updated   Int
-  skipped   Int
-  issues    Json     @default("[]")
-  createdAt DateTime @default(now())
 }

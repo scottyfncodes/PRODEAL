@@ -1,57 +1,41 @@
-import type { Prisma } from "@prisma/client";
+import type { Brand } from "@prisma/client";
 import Link from "next/link";
 import { deleteBrand, saveBrand } from "@/app/actions/admin";
+import { CATEGORIES } from "@/lib/categories";
 import { db } from "@/lib/db";
-import { percent } from "@/lib/money";
-import { day, lastDay } from "@/lib/text";
+import { day } from "@/lib/text";
 import { ActionForm } from "../forms";
+import { LogoField } from "./LogoField";
 
-type Editing = Prisma.BrandGetPayload<{ include: { offers: true } }>;
+const bps = (n: number | null | undefined) => (n ? n / 100 : "");
 
-export async function BrandForm({ brand: b }: { brand?: Editing }) {
-  const [sources, categories] = await Promise.all([
-    db.discountSource.findMany({ orderBy: { name: "asc" } }),
-    db.category.findMany({ orderBy: [{ kind: "asc" }, { sort: "asc" }] }),
-  ]);
+export async function BrandForm({ brand: b }: { brand?: Brand }) {
+  const programs = await db.program.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
   return (
     <>
       <ActionForm action={saveBrand.bind(null, b?.id ?? null)} submit={b ? "Save" : "Add brand"} busy="Saving">
         <label className="field"><span>Name</span><input name="name" type="text" maxLength={80} required defaultValue={b?.name} /></label>
-        <label className="field"><span>Website</span><input name="websiteUrl" type="url" inputMode="url" placeholder="https://" defaultValue={b?.websiteUrl ?? ""} /></label>
-        <label className="field"><span>A line about them</span><textarea name="blurb" rows={3} maxLength={600} defaultValue={b?.blurb ?? ""} /></label>
-        <div>
-          <label className="check"><input type="checkbox" name="featured" defaultChecked={b?.featured} />Feature it on the home page</label>
-          <label className="check"><input type="checkbox" name="hidden" defaultChecked={b?.hidden} />Hide it and its products from the shop</label>
+        <label className="field"><span>Official website</span><input name="websiteUrl" type="text" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="https://" defaultValue={b?.websiteUrl ?? ""} /></label>
+        <LogoField initial={b?.logoUrl ?? null} name={b?.name ?? ""} />
+        <div className="row2">
+          <label className="field"><span>Usual % off</span><input name="min" type="text" inputMode="decimal" placeholder="40" defaultValue={bps(b?.minBps)} /></label>
+          <label className="field"><span>Up to, if it varies</span><input name="max" type="text" inputMode="decimal" defaultValue={bps(b?.maxBps)} /></label>
         </div>
-        <h2>Discounts</h2>
-        <p className="muted small">Each program keeps its own terms for this brand. The shop uses the best one that applies.</p>
-        <div>
-          {sources.map((s) => {
-            const o = b?.offers.find((x) => x.sourceId === s.id && x.active);
-            return (
-              <details className="fold" key={s.id}>
-                <summary>{s.name}<small>{o ? (o.minBps ? `${percent(o.minBps)}${o.maxBps ? ` to ${percent(o.maxBps)}` : ""} off` : s.defaultBps ? `Usual ${percent(s.defaultBps)} off` : "Listed, rate not known") : "Not listed"}</small></summary>
-                <div>
-                  <input type="hidden" name="offer" value={s.id} />
-                  <label className="check"><input type="checkbox" name={`listed:${s.id}`} defaultChecked={Boolean(o)} />Use {s.name} for {b?.name ?? "this brand"}</label>
-                  <div className="row2">
-                    <label className="field"><span>% off</span><input name={`min:${s.id}`} type="text" inputMode="decimal" placeholder={s.defaultBps ? `Usual ${percent(s.defaultBps)}` : "If you know it"} defaultValue={o?.minBps ? o.minBps / 100 : ""} /></label>
-                    <label className="field"><span>Up to, if it varies</span><input name={`max:${s.id}`} type="text" inputMode="decimal" defaultValue={o?.maxBps ? o.maxBps / 100 : ""} /></label>
-                  </div>
-                  <label className="field"><span>Good through</span><input name={`until:${s.id}`} type="date" defaultValue={lastDay(o?.expiresAt ?? null)} /></label>
-                  <fieldset><legend className="legend offer-legend">Doesn&rsquo;t apply to</legend><div className="swatches">{categories.map((c) => <label className="pill" key={c.id}><input type="checkbox" name={`excluded:${s.id}`} value={c.slug} defaultChecked={o?.excludedCategories.includes(c.slug)} /><span>{c.name}</span></label>)}</div></fieldset>
-                  <label className="field"><span>Other exclusions, for your reference</span><input name={`exclusions:${s.id}`} type="text" maxLength={500} defaultValue={o?.exclusions ?? ""} /></label>
-                  <label className="check"><input type="checkbox" name={`confirmed:${s.id}`} defaultChecked={o?.confidence === "CONFIRMED"} />I checked this at the source{o?.lastVerifiedAt && <span className="muted small">{day(o.lastVerifiedAt)}</span>}</label>
-                </div>
-              </details>
-            );
-          })}
+        <label className="field"><span>Program, only you see this</span><select name="program" defaultValue={b?.programId ?? ""}><option value="">None</option>{programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label className="field"><span>What the discount leaves out</span><textarea name="exclusions" rows={2} maxLength={600} placeholder="Sale items, new releases" defaultValue={b?.exclusions} /></label>
+        <label className="field"><span>Limits on buying</span><textarea name="restrictions" rows={2} maxLength={600} placeholder="Two of each item a year" defaultValue={b?.restrictions} /></label>
+        <fieldset><legend className="legend">What they make</legend><div className="swatches">{CATEGORIES.map((c) => <label className="pill" key={c.slug}><input type="checkbox" name="category" value={c.slug} defaultChecked={b?.categories.includes(c.slug)} /><span>{c.name}</span></label>)}</div></fieldset>
+        <label className="field"><span>A line about them</span><textarea name="blurb" rows={2} maxLength={300} defaultValue={b?.blurb ?? ""} /></label>
+        <label className="field"><span>Notes, only you see these</span><textarea name="notes" rows={2} maxLength={1000} defaultValue={b?.notes} /></label>
+        <div className="vouch">
+          <label className="check"><input type="checkbox" name="confirmed" defaultChecked={Boolean(b?.confirmedAt)} /><span>I checked this discount in my own account{b?.confirmedAt && <span className="muted small"> ({day(b.confirmedAt)})</span>}<br /><span className="muted small">The brand is shown only while this is ticked.</span></span></label>
+          <label className="check"><input type="checkbox" name="hidden" defaultChecked={b?.hidden} />Keep it hidden anyway</label>
         </div>
       </ActionForm>
       {b && (
         <div className="ends">
-          {!b.hidden && <Link className="text-btn" href={`/brands/${b.slug}`}>See it in the shop</Link>}
-          <ActionForm action={deleteBrand.bind(null, b.id)} submit="Delete" confirm={`Delete ${b.name} and its discounts?`} buttonClass="text-btn danger-text" className="" />
+          {b.confirmedAt && !b.hidden && <Link className="text-btn" href={`/brands/${b.slug}`}>See it in the directory</Link>}
+          <ActionForm action={deleteBrand.bind(null, b.id)} submit="Remove" confirm={`Remove ${b.name}? Past requests keep its name.`} buttonClass="text-btn danger-text" className="" />
         </div>
       )}
     </>

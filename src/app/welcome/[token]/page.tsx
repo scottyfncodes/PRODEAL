@@ -27,8 +27,8 @@ export default async function Welcome({ params }: PageProps<"/welcome/[token]">)
   return (
     <Gate>
       <h1>{returning ? "Choose a new password" : `Welcome, ${link.user.name.split(" ")[0]}`}</h1>
-      {!returning && <p>Your own private outfitter, with insider prices. Choose a password and it&rsquo;s yours.</p>}
-      <ActionForm action={acceptInvite.bind(null, token)} submit={returning ? "Save password" : "Open the shop"} buttonClass="btn wide">
+      {!returning && <p>Good outdoor brands, and what they really cost through the family. Choose a password and it&rsquo;s yours.</p>}
+      <ActionForm action={acceptInvite.bind(null, token)} submit={returning ? "Save password" : "Open PRODEAL"} buttonClass="btn wide">
         <input type="hidden" name="username" autoComplete="username" value={link.user.email} readOnly />
         <label className="field"><span>Password</span><input name="password" type="password" autoComplete="new-password" minLength={10} required aria-describedby="pw" /><small className="hint" id="pw">At least 10 characters. You&rsquo;ll sign in as {link.user.email}.</small></label>
       </ActionForm>

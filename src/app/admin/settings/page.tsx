@@ -1,60 +1,38 @@
 import type { Metadata } from "next";
-import { retryEmail, samples, saveInbox, savePayments } from "@/app/actions/admin";
+import { retryEmail, saveSettings } from "@/app/actions/admin";
 import { ActionForm } from "@/components/forms";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { emailConfigured } from "@/lib/email";
-import { payMethods } from "@/lib/settings";
 import { dayShort, plural } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Settings" };
-const HINT = { venmo: "@your-name", zelle: "Email or phone", cashapp: "$yourcashtag", paypal: "PayPal.me name" };
 
 export default async function Settings() {
   const me = await requireAdmin();
-  const [methods, inbox, unsent, count] = await Promise.all([
-    payMethods(), db.setting.findUnique({ where: { key: "ownerEmail" } }),
+  const [rows, unsent] = await Promise.all([
+    db.setting.findMany(),
     db.emailMessage.findMany({ where: { status: { not: "SENT" } }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, to: true, subject: true, error: true, createdAt: true } }),
-    db.product.count({ where: { isSample: true } }),
   ]);
-  const saved = new Map((await db.paymentMethod.findMany()).map((m) => [m.id, m]));
+  const saved = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return (
     <>
       <h1>Settings</h1>
-      <section className="block" id="payments">
-        <h2>How you get paid</h2>
-        <p className="muted">Shown to your customer only after you confirm an order. Money goes straight to you, never through here.</p>
-        <ActionForm action={savePayments} submit="Save payment details">
-          <div>
-            {methods.map((m) => (
-              <details className="fold" key={m.id} open={m.enabled}>
-                <summary>{m.label}<small>{m.enabled ? m.handle : "Off"}</small></summary>
-                <div>
-                  <label className="check"><input type="checkbox" name={`enabled:${m.id}`} defaultChecked={saved.get(m.id)?.enabled} />Accept {m.label}</label>
-                  <label className="field"><span>Your {m.label}</span><input name={`handle:${m.id}`} type="text" maxLength={120} autoCapitalize="none" spellCheck={false} placeholder={HINT[m.id]} defaultValue={m.handle} /></label>
-                  <label className="field"><span>Anything they should know</span><input name={`instructions:${m.id}`} type="text" maxLength={300} defaultValue={m.instructions} /></label>
-                </div>
-              </details>
-            ))}
-          </div>
-        </ActionForm>
-      </section>
-      <section className="block" id="email">
-        <h2>Email</h2>
-        <p>{emailConfigured() ? "Connected. Order requests and updates are sent as they happen." : "Not connected yet. Every message is written and kept here, and goes out once sending is set up."}</p>
-        <ActionForm action={saveInbox} submit="Save" buttonClass="btn quiet"><label className="field"><span>Where order requests go</span><input name="ownerEmail" type="email" placeholder={me.email} defaultValue={inbox?.value ?? ""} /><small className="hint">Empty means everyone who runs the shop.</small></label></ActionForm>
-        {unsent.length > 0 && (
+      <ActionForm action={saveSettings} submit="Save">
+        <label className="field"><span>Your phone number</span><input name="ownerPhone" type="tel" autoComplete="tel" maxLength={30} defaultValue={saved.ownerPhone} /><small className="hint">When someone taps Text after a request, it&rsquo;s addressed to you.</small></label>
+        <label className="field"><span>Your email</span><input name="ownerEmail" type="email" autoCapitalize="none" placeholder={me.email} defaultValue={saved.ownerEmail} /><small className="hint">Empty means the one you sign in with.</small></label>
+        <label className="field"><span>How to pay you</span><textarea name="payNote" rows={4} maxLength={1000} placeholder={"Venmo @your-name\nOr a check is fine"} defaultValue={saved.payNote} /><small className="hint">Shown only after someone says yes to a price. Money goes straight to you, never through here.</small></label>
+      </ActionForm>
+      <section className="block after">
+        <h2>Automatic email</h2>
+        <p>{emailConfigured() ? "On. You and the person asking are emailed at every step." : "Off, and nothing depends on it. Requests are saved here the moment they’re sent, and every step has a text or email ready to send from your own phone."}</p>
+        {emailConfigured() && unsent.length > 0 && (
           <div className="form">
             <h3>{unsent.length === 20 ? "The latest 20 not sent" : `${plural(unsent.length, "message")} not sent`}</h3>
             <ul className="rows" role="list">{unsent.map((m) => <li className="row" key={m.id}><strong>{m.subject}</strong><span className="muted small">{m.to}, {dayShort(m.createdAt)}</span>{m.error && <span className="gone small">{m.error}</span>}</li>)}</ul>
             <ActionForm action={retryEmail} submit="Try sending now" busy="Sending" buttonClass="btn quiet" />
           </div>
         )}
-      </section>
-      <section className="block">
-        <h2>Sample catalog</h2>
-        <p>{count ? `${plural(count, "made-up product")} from made-up brands, so you can try everything. Take them out before you share the shop.` : "The samples are out. You can bring them back to try something."}</p>
-        <ActionForm action={samples.bind(null, !count)} submit={count ? "Remove the samples" : "Add the samples"} busy="One moment" buttonClass="btn quiet" confirm={count ? "Remove every sample product, brand and price? Your real catalog isn't touched." : undefined} />
       </section>
     </>
   );

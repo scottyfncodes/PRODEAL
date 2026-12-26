@@ -18,11 +18,11 @@ export default async function People() {
       <div>
         {people.map((p) => (
           <details className="fold" key={p.id}>
-            <summary>{p.name}<small>{p.disabledAt ? "Access off" : !p.passwordHash ? "Invited" : p.lastSeenAt ? `Here ${dayShort(p.lastSeenAt)}` : "Joined"}{p.role === "ADMIN" && ", runs the shop"}</small></summary>
+            <summary>{p.name}<small>{p.disabledAt ? "Access off" : !p.passwordHash ? "Invited" : p.lastSeenAt ? `Here ${dayShort(p.lastSeenAt)}` : "Joined"}{p.role === "ADMIN" && ", runs PRODEAL"}</small></summary>
             <div>
               <p>{p.email}</p>
               {!p.disabledAt && <NewLink userId={p.id} />}
-              {p.id !== me.id && <ActionForm action={setAccess.bind(null, p.id, Boolean(p.disabledAt))} submit={p.disabledAt ? "Turn access back on" : "Turn off access"} confirm={p.disabledAt ? undefined : `Turn off access for ${p.name}? They'll be signed out right away.`} buttonClass={`text-btn ${p.disabledAt ? "" : "danger-text"}`} />}
+              {p.id !== me.id && <ActionForm action={setAccess.bind(null, p.id, Boolean(p.disabledAt))} submit={p.disabledAt ? "Turn access back on" : "Turn off access"} confirm={p.disabledAt ? undefined : `Turn off access for ${p.name}? They’ll be signed out right away.`} buttonClass={`text-btn ${p.disabledAt ? "" : "danger-text"}`} />}
             </div>
           </details>
         ))}
