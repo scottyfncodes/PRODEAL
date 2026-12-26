@@ -6,7 +6,6 @@ import { Asked, Sums } from "@/components/Asked";
 import { SendIt } from "@/components/SendIt";
 import { Status } from "@/components/Trail";
 import { appUrl, requireAdmin } from "@/lib/auth";
-import { eligibleText } from "@/lib/brands";
 import { db } from "@/lib/db";
 import { emailConfigured } from "@/lib/email";
 import { OWNER_NEXT, STATUS_LABEL } from "@/lib/gear-status";
@@ -22,7 +21,7 @@ export default async function AdminRequest({ params, searchParams }: PageProps<"
   if (!Number.isInteger(number) || number < 1 || number >= 2 ** 31) notFound();
   const [r, programs] = await Promise.all([
     db.gearRequest.findUnique({ where: { number }, include: { user: { select: { name: true, email: true } }, brand: true, events: { orderBy: { createdAt: "asc" } } } }),
-    db.program.findMany({ orderBy: { name: "asc" } }),
+    db.program.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
   if (!r) notFound();
   const moved = (await searchParams).now === r.status;
@@ -31,8 +30,8 @@ export default async function AdminRequest({ params, searchParams }: PageProps<"
   const tracking = { carrier: r.carrier, trackingNumber: r.trackingNumber, trackingUrl: r.trackingUrl };
   const quoteForm = (
     <QuoteForm
-      key={r.updatedAt.getTime()} number={r.number} quantity={r.quantity} who={who} plainEligible={eligibleText(null, "", who)}
-      programs={programs.map((p) => ({ id: p.id, name: p.name, policy: p.policy, rules: p.rules, eligible: eligibleText(p.policy, p.name, who) }))}
+      key={r.updatedAt.getTime()} number={r.number} quantity={r.quantity} who={who}
+      programs={programs}
       start={{ program: quoted ? (programs.find((p) => p.name === r.programName)?.id ?? "none") : (r.brand?.programId ?? ""), priceCents: r.priceCents, shippingCents: r.shippingCents, taxCents: r.taxCents, message: r.message }}
     />
   );
@@ -63,7 +62,7 @@ export default async function AdminRequest({ params, searchParams }: PageProps<"
 
       {r.status === "REQUESTED" && (
         <>
-          <section className="block"><h2>Quote it</h2><p className="muted">Check the price, stock and rules in your own account first.</p>{quoteForm}</section>
+          <section className="block"><h2>Quote it</h2><p className="muted">Check the price and stock in your own account first.</p>{quoteForm}</section>
           <details className="fold"><summary>Decline it</summary><div><StatusForm number={r.number} status={r.status} who={who} quoted={false} tracking={tracking} options={["DECLINED"]} /></div></details>
         </>
       )}
@@ -74,7 +73,7 @@ export default async function AdminRequest({ params, searchParams }: PageProps<"
             <section className="block">
               <h2>The price</h2>
               <Sums request={r} />
-              <p className="muted small">Bought through {r.programName || "an ordinary purchase"}. You checked stock and the rules on {day(r.checkedAt!)}.{r.paidVia && ` Paid by ${r.paidVia}.`}</p>
+              <p className="muted small">Bought through {r.programName || "an ordinary purchase"}. You checked stock on {day(r.checkedAt!)}.{r.paidVia && ` Paid by ${r.paidVia}.`}</p>
             </section>
           )}
           {finished && <details className="fold"><summary>Change its status</summary><div>{statusForm}</div></details>}

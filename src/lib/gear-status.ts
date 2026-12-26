@@ -29,7 +29,7 @@ export const STATUS_NOTE: Record<GearStatus, string> = {
 
 /** What the owner does next, for each status that waits on them. */
 export const OWNER_NEXT: Partial<Record<GearStatus, { note: string; go: string }>> = {
-  REQUESTED: { note: "Check the price, stock and rules", go: "Quote" },
+  REQUESTED: { note: "Check the price and stock", go: "Quote" },
   ACCEPTED: { note: "Said yes. Collect the payment", go: "Mark paid" },
   PAID: { note: "Paid. Place the order", go: "Mark ordered" },
 };

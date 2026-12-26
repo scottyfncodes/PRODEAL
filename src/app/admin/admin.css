@@ -27,8 +27,6 @@
 
 .linkbox { display: grid; gap: 10px; }
 .linkbox code { display: block; overflow-wrap: anywhere; background: var(--snow); border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px 14px; font: 14px/1.5 ui-monospace, Menlo, monospace; user-select: all; }
-.radio-list { display: grid; }
-.radio-list .check { align-items: flex-start; padding-block: 9px; }
 .ends { display: flex; flex-wrap: wrap; gap: 4px 22px; padding-top: 26px; }
 
 @media (min-width: 900px) {
@@ -79,7 +77,6 @@
 .wall .link { margin-top: 10px; font-weight: 560; }
 .wall + .block { margin-top: 34px; }
 
-.fold > div > .rule { background: var(--stone); border-radius: var(--radius); padding: 14px 16px; font-size: 15px; line-height: 1.5; }
 .checklist { display: grid; }
 .fill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; padding-bottom: 8px; }
 .fill .same { display: flex; align-items: center; gap: 10px; }

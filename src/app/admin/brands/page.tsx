@@ -16,9 +16,8 @@ export default async function Brands() {
   await requireAdmin();
   const [brands, programs] = await Promise.all([
     db.brand.findMany({ orderBy: { name: "asc" } }),
-    db.program.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, policy: true, rules: true } }),
+    db.program.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
-  const policyOf = new Map(programs.map((p) => [p.id, p.policy]));
   // Any logos still missing turn up while the owner gets on with it.
   after(() => collectMissingLogos(200_000).catch((error) => console.error("Logo search failed.", error)));
   return (
@@ -27,9 +26,7 @@ export default async function Brands() {
       <p className="muted intro">Tick the ones you can buy, add the discount if you know it, confirm. Until then nobody else sees them.</p>
       <p className="links wall-link"><Link href="/admin/brands/logos">Logos<span className="muted small num">{brands.filter((b) => b.logoUrl).length} of {brands.length}</span></Link></p>
       <BrandList programs={programs} brands={brands.map((b) => {
-        // A program that turns out to be for the owner alone takes its brands back off the page.
-        const policy = b.programId ? policyOf.get(b.programId) : "ALLOWED";
-        const state = b.hidden ? "hidden" : b.confirmedAt && (policy === "ALLOWED" || policy === "GIFTABLE_ONLY") ? "live" : "check";
+        const state = b.hidden ? "hidden" : b.confirmedAt ? "live" : "check";
         const stale = state === "live" && Date.now() - b.confirmedAt!.getTime() > YEAR;
         return {
           id: b.id, name: b.name, state, stale, programId: b.programId, min: b.minBps ? String(b.minBps / 100) : "", max: b.maxBps ? String(b.maxBps / 100) : "",

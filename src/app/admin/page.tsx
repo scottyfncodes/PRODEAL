@@ -36,7 +36,7 @@ export default async function Requests({ searchParams }: PageProps<"/admin">) {
     db.setting.count({ where: { key: "ownerPhone", value: { not: "" } } }),
   ]);
   const setup = [
-    live === 0 && { href: "/admin/brands", what: "Choose your brands", why: "Tick the ones you can buy for family. Nobody sees a brand until you do.", go: "Confirm" },
+    live === 0 && { href: "/admin/brands", what: "Choose your brands", why: "Tick the ones you can buy. Nobody sees a brand until you do.", go: "Confirm" },
     people === 0 && { href: "/admin/people", what: "Invite someone", why: "They get a private link to choose a password.", go: "Invite" },
     contact === 0 && { href: "/admin/settings", what: "Add your phone number", why: "So their texts about a request come straight to you.", go: "Add" },
   ].filter((x) => x !== false);

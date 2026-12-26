@@ -13,7 +13,7 @@ afterAll(() => db.$disconnect());
 
 const KEY = "request-key-00000001";
 const ask = (over: Partial<Ask> = {}): Ask => ({ brandId: w.brand.id, brandName: "", product: "Rain Shell", url: "https://northridge.test/shell", size: "M", color: "Moss", quantity: 2, retailCents: 20000, notes: "", ...over });
-const good = (over: Partial<QuoteInput> = {}): QuoteInput => ({ programId: w.program.id, priceCents: 11000, shippingCents: 1000, taxCents: 500, message: "Last one", inStock: true, eligible: true, ...over });
+const good = (over: Partial<QuoteInput> = {}): QuoteInput => ({ programId: w.program.id, priceCents: 11000, shippingCents: 1000, taxCents: 500, message: "Last one", inStock: true, ...over });
 const submit = (over: Partial<Ask> = {}, key = KEY) => submitRequest(w.walt.id, key, ask(over));
 const read = (number: number) => db.gearRequest.findUniqueOrThrow({ where: { number }, include: { events: { orderBy: { createdAt: "asc" } } } });
 const emailOn = () => { vi.stubEnv("RESEND_API_KEY", "test"); vi.stubEnv("EMAIL_FROM", "PRODEAL <test@example.test>"); };
@@ -36,11 +36,7 @@ describe("which brands are shown", () => {
     expect(offText((await listedBrand("north-ridge"))!)).toBe("Price on request");
     expect(await read(await submit())).toMatchObject({ brandId: w.brand.id, retailCents: 20000, estLowCents: null, estHighCents: null });
   });
-  it("shows nothing from a program whose rules forbid it, or haven't been read", async () => {
-    for (const [policy, there] of [["MEMBER_ONLY", 0], ["UNREVIEWED", 0], ["GIFTABLE_ONLY", 1], ["ALLOWED", 1]] as const) {
-      await db.program.update({ where: { id: w.program.id }, data: { policy } });
-      expect((await shown()).length, policy).toBe(there);
-    }
+  it("shows it however it's bought", async () => {
     await set({ programId: null });
     expect(await shown()).toHaveLength(1);
   });
@@ -78,19 +74,14 @@ describe("asking for something", () => {
 });
 
 describe("quoting", () => {
-  it("needs the stock and the rules checked, every time", async () => {
+  it("needs the stock checked, every time", async () => {
     const n = await submit();
     await expect(sendQuote(n, good({ inStock: false }))).rejects.toThrow("in stock");
-    await expect(sendQuote(n, good({ eligible: false }))).rejects.toThrow("allowed");
     await expect(sendQuote(n, good({ priceCents: 0 }))).rejects.toThrow("price");
     expect(await read(n)).toMatchObject({ status: "REQUESTED", totalCents: null });
   });
-  it("won't go through a program that forbids it, or one nobody has read", async () => {
+  it("can be an ordinary purchase", async () => {
     const n = await submit();
-    for (const [policy, why] of [["MEMBER_ONLY", "own use"], ["UNREVIEWED", "buy for family"]] as const) {
-      await db.program.update({ where: { id: w.program.id }, data: { policy } });
-      await expect(sendQuote(n, good())).rejects.toThrow(why);
-    }
     await sendQuote(n, good({ programId: null }));
     expect(await read(n)).toMatchObject({ status: "QUOTED", programName: "" });
   });

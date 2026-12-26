@@ -4,7 +4,7 @@ Premium gear. Insider prices. A private directory of outdoor brands with a pro d
 
 1. The owner ticks the brands they can buy, with the discount where they know it. Only then are they listed.
 2. Someone they invite browses the brands, finds a product on the brand's own site, and sends a request.
-3. The owner checks the real price, the stock and their membership's rules, and quotes it.
+3. The owner checks the real price and the stock, decides whether to go ahead, and quotes it.
 4. Yes means payment, arranged directly between the two of them, then ordered, shipped, completed.
 
 Nothing is charged here, nothing is bought automatically, and there are no retailer logins.
@@ -34,11 +34,13 @@ npm run build && npm run e2e                  # both people, a whole request, in
 
 ## The rules that matter
 
-**A brand is listed only when the owner has confirmed it** (`src/lib/brands.ts`): they checked in their own account that they can buy it, it isn't hidden, and it isn't bought through a program that forbids buying for others or whose rules nobody has read yet. Being in a pro program's public list is never enough.
+**A brand is listed only when the owner has confirmed it** (`src/lib/brands.ts`): they say they can buy it, and it isn't hidden. Being in a pro program's public list is never enough.
 
 **A discount is shown only if the owner typed it.** Without one the brand reads "Price on request". A number heard elsewhere goes in the brand's private notes, never in its discount.
 
-**A quote needs two checks, every time** (`src/lib/requests.ts`): it's in stock in that size and color, and the program allows this purchase for this person. The server refuses a quote without both, and refuses programs marked "only for my own use" outright. A new price has to be agreed to again. Once paid, the price is fixed.
+**The owner is the check on every order.** Nothing is quoted or bought until they decide to. Who an order may be for, and what each membership allows, is theirs to judge; the app keeps no rules about it and asks nothing.
+
+**A quote needs the stock checked, every time** (`src/lib/requests.ts`): in that size and color. The server refuses a quote without it. A new price has to be agreed to again. Once paid, the price is fixed.
 
 **An estimate always says so** (`src/lib/pricing.ts`). It's the listed price less the brand's usual discount. The real price is the one the owner types in.
 
