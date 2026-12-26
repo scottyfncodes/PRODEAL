@@ -12,21 +12,22 @@ import { ago } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Requests" };
 
-type Row = GearRequest & { user: { name: string } };
+type Row = GearRequest & { user: { name: string }; brand: { program: { name: string } | null } | null };
 
-const Line = ({ r }: { r: Row }) => (
-  <li><Link className="request-row" href={`/admin/requests/${r.number}`}>
+const Line = ({ r }: { r: Row }) => {
+  const site = r.checkedAt ? r.programName : r.brand?.program?.name;
+  return <li><Link className="request-row" href={`/admin/requests/${r.number}`}>
     <strong>{r.brandName} {r.product}</strong>
     {OWNER_NEXT[r.status] ? <span className="go">{OWNER_NEXT[r.status]!.go}</span> : <Status status={r.status} owner />}
-    <span className="muted small">{r.user.name.split(" ")[0]}, {optionsText(r).toLowerCase()}</span>
+    <span className="muted small">{r.user.name.split(" ")[0]}, {optionsText(r).toLowerCase()}{site && <><br />{site}</>}</span>
     <span className="muted small">{ago(r.updatedAt)}</span>
-  </Link></li>
-);
+  </Link></li>;
+};
 
 export default async function Requests({ searchParams }: PageProps<"/admin">) {
   await requireAdmin();
   const all = (await searchParams).all === "1";
-  const include = { user: { select: { name: true } } };
+  const include = { user: { select: { name: true } }, brand: { select: { program: { select: { name: true } } } } };
   const [needs, waiting, past, live, people, settings] = await Promise.all([
     db.gearRequest.findMany({ where: { status: { in: NEEDS_OWNER } }, orderBy: { updatedAt: "asc" }, include }),
     db.gearRequest.findMany({ where: { status: { in: ["QUOTED", "ORDERED", "SHIPPED"] } }, orderBy: { updatedAt: "desc" }, include }),

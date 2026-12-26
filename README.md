@@ -56,7 +56,7 @@ Automatic email is optional. Set `RESEND_API_KEY` and `EMAIL_FROM` and both peop
 
 ## What stays private
 
-Every page and action checks who is asking on the server. Program names, how something is bought and private notes never reach the person asking. The site is not indexed. Logos need a sign-in.
+Every page and action checks who is asking on the server. Program names, how something is bought and private notes never reach the person asking. The owner sees which pro deal site a brand is on, with a link to it, on the brand's page and on each request for it. The site is not indexed. Logos need a sign-in.
 
 Logos look after themselves. The daily job looks for missing ones on each brand's own home page, at most monthly, and only trusts a page that names the brand. Until one turns up the brand's name is set in type. There is nothing to upload or manage; if a logo is ever wrong, its brand's form can switch to the name.
 

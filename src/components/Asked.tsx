@@ -1,4 +1,5 @@
 import type { GearRequest } from "@prisma/client";
+import type { ReactNode } from "react";
 import { money } from "@/lib/money";
 import { quoteRows, rangeText } from "@/lib/pricing";
 import { hostOf } from "@/lib/text";
@@ -6,11 +7,12 @@ import { Icon } from "./icons";
 
 type Facts = Pick<GearRequest, "url" | "size" | "color" | "quantity" | "notes" | "retailCents" | "estLowCents" | "estHighCents">;
 
-/** What was asked for, the same for both people. */
-export function Asked({ request: r }: { request: Facts }) {
+/** What was asked for, the same for both people. The owner's page puts a row of its own first. */
+export function Asked({ request: r, children }: { request: Facts; children?: ReactNode }) {
   const each = r.quantity > 1 ? " each" : "";
   return (
     <dl className="specs">
+      {children}
       {r.url && <div><dt>Product page</dt><dd><a className="link out" href={r.url} target="_blank" rel="noopener noreferrer">{hostOf(r.url)}<Icon name="out" size={14} /></a></dd></div>}
       {r.size && <div><dt>Size</dt><dd>{r.size}</dd></div>}
       {r.color && <div><dt>Color</dt><dd>{r.color}</dd></div>}

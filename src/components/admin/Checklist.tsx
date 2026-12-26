@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { confirmBrands } from "@/app/actions/admin";
 import type { FormState } from "@/lib/forms";
+import { leave } from "@/lib/place";
 import { plural } from "@/lib/text";
 import { Result } from "../forms";
 
@@ -51,7 +52,7 @@ export function Checklist({ brands, word }: { brands: CheckRow[]; word: string }
                 <span className="muted small" aria-hidden="true">to</span>
                 <input aria-label={`${b.name}, up to percent, if it varies`} type="text" inputMode="decimal" placeholder="%" value={m.max} onChange={(e) => set([b], () => ({ max: e.target.value, on: true }))} />
               </span>
-              <p className="muted small"><Link className="link" href={`/admin/brands/${b.id}`}>Details<span className="sr"> of {b.name}</span></Link>{b.line && <> {b.line}</>}</p>
+              <p className="muted small"><Link className="link" href={`/admin/brands/${b.id}`} onClick={() => leave(`/admin/brands/${b.id}`)}>Details<span className="sr"> of {b.name}</span></Link>{b.line && <> {b.line}</>}</p>
             </li>
           );
         })}

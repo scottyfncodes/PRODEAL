@@ -60,7 +60,7 @@ export async function submitRequest(userId: string, clientKey: string, ask: Ask)
   };
   const already = await mine();
   if (already) return already;
-  const matchKey = brandKey(ask.brandName), brand = matchKey ? await db.brand.findFirst({ where: { AND: [listed, { matchKey }] } }) : null;
+  const matchKey = brandKey(ask.brandName), brand = matchKey ? await db.brand.findFirst({ where: { AND: [listed, { matchKey }] }, include: { program: { select: { name: true } } } }) : null;
   if (!ask.url && brand?.websiteUrl) throw new RequestError("Paste the link to the product’s page.");
   const guess = estimate(ask.retailCents, brand);
   const inbox = await ownerInbox();
@@ -70,7 +70,7 @@ export async function submitRequest(userId: string, clientKey: string, ask: Ask)
         data: { ...ask, clientKey, userId, brandId: brand?.id ?? null, brandName: brand?.name ?? ask.brandName, estLowCents: guess?.lowCents, estHighCents: guess?.highCents, events: { create: { status: "REQUESTED" } } },
         include: requestInclude,
       });
-      await queueEmail(tx, [...inbox.map((to) => mail.ownerNewRequest(to, request, appUrl())), mail.requesterUpdate(request, "", "", inbox[0], appUrl())]);
+      await queueEmail(tx, [...inbox.map((to) => mail.ownerNewRequest(to, request, brand?.program?.name, appUrl())), mail.requesterUpdate(request, "", "", inbox[0], appUrl())]);
       return request.number;
     });
   } catch (error) {

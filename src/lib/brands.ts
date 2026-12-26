@@ -26,4 +26,7 @@ export const listedBrands = async (): Promise<ListedBrand[]> => (await db.brand.
 
 export const listedBrand = (slug: string): Promise<ListedBrand | null> => db.brand.findFirst({ where: { AND: [listed, { slug }] }, select: shown });
 
+/** The pro deal site a brand is bought through. For the owner's eyes only: check the role before calling. */
+export const proDealSite = async (brandId: string) => (await db.brand.findUnique({ where: { id: brandId }, select: { program: { select: { name: true, websiteUrl: true } } } }))?.program ?? null;
+
 export const favoriteIds = async (userId: string): Promise<string[]> => (await db.favorite.findMany({ where: { userId }, select: { brandId: true } })).map((f) => f.brandId);

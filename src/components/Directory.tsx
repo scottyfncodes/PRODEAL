@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { leave, useReturn } from "@/lib/place";
 import { indexBrands, kindsIn, kindSlug, making, search } from "@/lib/search";
 import { plural } from "@/lib/text";
 import { FavoriteButton } from "./FavoriteButton";
@@ -23,6 +24,7 @@ export function Directory({ brands, categories }: { brands: DirectoryBrand[]; ca
   const start = useSearchParams();
   const [{ q, category, kind, saved }, setLooking] = useState<Looking>(() => ({ q: start.get("q") ?? "", category: start.get("category") ?? "", kind: start.get("kind") ?? "", saved: start.get("saved") === "1" }));
   const looked = useDeferredValue(q).trim();
+  useReturn();
 
   // Kept in the address, so going back from a brand lands where you were.
   const keep = (next: Partial<Looking>) => {
@@ -82,7 +84,7 @@ export function Directory({ brands, categories }: { brands: DirectoryBrand[]; ca
               <Logo name={b.name} url={b.logoUrl} eager={i < 8} />
               <div className="card-copy">
                 <div>
-                  <Link href={`/brands/${b.slug}`} className="card-link">{b.name}</Link>
+                  <Link href={`/brands/${b.slug}`} className="card-link" onClick={() => leave(`/brands/${b.slug}`)}>{b.name}</Link>
                   <p className="card-deal">{b.deal}</p>
                   {b.categories.length > 0 && <p>{b.categories.slice(0, 2).map((s) => names.get(s)).join(", ")}</p>}
                 </div>

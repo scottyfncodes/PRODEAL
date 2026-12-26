@@ -154,13 +154,14 @@ describe("email", () => {
     expect(await db.emailMessage.count()).toBe(0);
     expect((await read(n)).status).toBe("QUOTED");
   });
-  it("when on, tells the owner about a request and the requester about every step, without naming the program", async () => {
+  it("when on, tells the owner about a request and the requester about every step, naming the program only to the owner", async () => {
     emailOn();
     const n = await submit();
     await sendQuote(n, good());
     await answerQuote(w.walt.id, n, true, 23500, "");
     await setStatus(n, { status: "PAID", note: "" });
     expect((await mails("olive@example.test")).map((m) => m.subject)).toEqual(["Gear request #1: North Ridge Rain Shell", "Walt Tester said yes to #1"]);
+    expect((await mails("olive@example.test"))[0].text).toContain("Pro deal site (only you see this): Secret Program");
     const walt = await mails("walt@example.test");
     expect(walt.map((m) => m.subject.split(":")[0])).toEqual(["We have your request", "Your price is ready", "You said yes", "Payment received"]);
     expect(walt.map((m) => m.html + m.text).join()).not.toContain("Secret");

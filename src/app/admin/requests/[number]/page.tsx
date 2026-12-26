@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ProDealSite } from "@/components/admin/ProDealSite";
 import { NoteForm, QuoteForm, StatusForm } from "@/components/admin/RequestForms";
 import { Asked, Sums } from "@/components/Asked";
+import { Back } from "@/components/Back";
 import { SendIt } from "@/components/SendIt";
 import { Status } from "@/components/Trail";
 import { appUrl, requireAdmin } from "@/lib/auth";
@@ -23,11 +25,13 @@ export default async function AdminRequest({ params, searchParams }: PageProps<"
   if (!Number.isInteger(number) || number < 1 || number >= 2 ** 31) notFound();
   const [r, programs] = await Promise.all([
     db.gearRequest.findUnique({ where: { number }, include: { user: { select: { name: true, email: true } }, brand: true, events: { orderBy: { createdAt: "asc" } } } }),
-    db.program.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    db.program.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, websiteUrl: true } }),
   ]);
   if (!r) notFound();
   const moved = (await searchParams).now === r.status;
   const who = r.user.name.split(" ")[0], quoted = r.totalCents !== null && r.checkedAt !== null;
+  // Once it's quoted, the one chosen for this order. Before that, wherever the brand lives.
+  const site = programs.find((p) => (quoted ? p.name === r.programName : p.id === r.brand?.programId));
   const open = r.status === "REQUESTED" || r.status === "QUOTED" || r.status === "ACCEPTED" || r.status === "DECLINED";
   const tracking = { carrier: r.carrier, trackingNumber: r.trackingNumber, trackingUrl: r.trackingUrl };
   const quoteForm = (
@@ -49,7 +53,7 @@ export default async function AdminRequest({ params, searchParams }: PageProps<"
   const next = r.status !== "REQUESTED" && !finished && <section className="block"><h2>Next</h2>{OWNER_NEXT[r.status] && <p className="muted">{OWNER_NEXT[r.status]!.note}{r.status === "PAID" && r.url ? <> on <ProductPage url={r.url} />, or in your own account.</> : "."}</p>}{statusForm}</section>;
   return (
     <>
-      <Link className="crumb" href="/admin">Requests</Link>
+      <Back to="/admin" label="Back to requests" />
       <h1>{r.product}</h1>
       <p className="muted under">{r.brandName}, #{r.number}, asked by {r.user.name} on {dayShort(r.createdAt)}. <Status status={r.status} owner /></p>
 
@@ -57,14 +61,16 @@ export default async function AdminRequest({ params, searchParams }: PageProps<"
 
       <section className="block">
         <h2>What they want</h2>
-        <Asked request={r} />
+        <Asked request={r}>
+          <div><dt>Pro deal site</dt><dd>{site ? <ProDealSite program={site} /> : quoted ? r.programName || "None, an ordinary purchase" : r.brand ? <Link className="link" href={`/admin/brands/${r.brand.id}`}>Choose one for {r.brand.name}</Link> : "Not a brand in your directory"}</dd></div>
+        </Asked>
         {r.brand && r.brand.minBps !== null && <p className="muted small">{r.brand.name} is usually {dealText(r.brand)} off{r.brand.confirmedAt ? `, checked ${day(r.brand.confirmedAt)}` : ", not confirmed"}. <Link className="link" href={`/admin/brands/${r.brand.id}`}>Edit the brand</Link></p>}
         {r.brand && (r.brand.exclusions || r.brand.restrictions) && <p className="notice prose">{[r.brand.exclusions && `Not included: ${r.brand.exclusions}`, r.brand.restrictions].filter(Boolean).join("\n")}</p>}
       </section>
 
       {r.status === "REQUESTED" && (
         <>
-          <section className="block"><h2>Quote it</h2><p className="muted">Check the price and stock in your own account first{r.url && <>, or on <ProductPage url={r.url} /></>}.</p>{quoteForm}</section>
+          <section className="block"><h2>Quote it</h2><p className="muted">Check the price and stock {site ? `on ${site.name}` : "in your own account"} first{r.url && <>, or on <ProductPage url={r.url} /></>}.</p>{quoteForm}</section>
           <details className="fold"><summary>Decline it</summary><div><StatusForm number={r.number} status={r.status} who={who} quoted={false} tracking={tracking} options={["DECLINED"]} /></div></details>
         </>
       )}
