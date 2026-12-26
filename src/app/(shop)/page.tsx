@@ -1,10 +1,14 @@
 import Image from "next/image";
 import Link from "next/link";
+import { after } from "next/server";
 import { ProductCard, Rail } from "@/components/ProductCard";
 import { requireUser } from "@/lib/auth";
 import { brandDirectory, cards, collections, collectionView, justIn, onSale, savedIds, type Card } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { moneyExact } from "@/lib/money";
+import { carryOn } from "@/lib/retail-sync";
+
+export const maxDuration = 300;
 
 type Shelf = Awaited<ReturnType<typeof collections>>[number];
 
@@ -26,6 +30,7 @@ const Head = ({ title, href, label = "See all" }: { title: string; href?: string
 
 export default async function Home() {
   const me = await requireUser();
+  after(() => carryOn().catch((error: Error) => console.error("Retail lookup:", error.message)));
   const [saved, checked, newest, picks, shelves, activities, brands, due] = await Promise.all([
     savedIds(me.id),
     // Only prices someone has checked are ever called a saving here.
