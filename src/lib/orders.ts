@@ -7,7 +7,7 @@ import { queueEmail, type Draft } from "./email";
 import * as mail from "./email-templates";
 import { STATUS_LABEL } from "./order-status";
 import { priceOf, pricingInclude } from "./catalog";
-import { totals } from "./pricing";
+import { giftBasis, totals } from "./pricing";
 import { ownerInbox, payMethods } from "./settings";
 
 /** Problems a person can act on. Anything else is a bug and is thrown as one. */
@@ -109,6 +109,16 @@ async function lock(tx: Prisma.TransactionClient, number: number): Promise<FullO
 /** An ordinary purchase at the shop's own price, with no program behind it. */
 export const RETAIL = "retail";
 
+/** Which items their program lets the owner buy for someone else today, because of a giftable mark or a brand's event. */
+export async function giftableNow(tx: Prisma.TransactionClient, items: { id: string; productId: string | null; buyWith: string | null }[]): Promise<Set<string>> {
+  const products = new Map((await tx.product.findMany({ where: { id: { in: items.flatMap((i) => i.productId ?? []) } }, include: pricingInclude })).map((p) => [p.id, p]));
+  return new Set(items.filter((i) => {
+    const p = i.productId ? products.get(i.productId) : undefined;
+    const basis = p && giftBasis(p.offers.find((o) => o.sourceId === i.buyWith), p.brand.offers.find((o) => o.sourceId === i.buyWith), p.categories.map((c) => c.category.slug));
+    return basis === "item" || basis === "event";
+  }).map((i) => i.id));
+}
+
 /**
  * Stops an order that a program's rules don't clearly allow. Every item has to say
  * how it will be bought, and any program used has to have been marked as fine for
@@ -116,12 +126,17 @@ export const RETAIL = "retail";
  */
 async function assertMayBuy(tx: Prisma.TransactionClient, orderId: string): Promise<void> {
   const items = await tx.orderItem.findMany({ where: { orderId, removed: false }, orderBy: { sort: "asc" } });
+  const giftable = await giftableNow(tx, items);
   const programs = new Map((await tx.discountSource.findMany({ where: { id: { in: items.flatMap((i) => i.buyWith ?? []) } } })).map((s) => [s.id, s]));
   for (const i of items) {
     if (i.buyWith === RETAIL) continue;
     const program = i.buyWith ? programs.get(i.buyWith) : undefined;
     if (!program) throw new OrderError(`Choose how you'll buy ${i.name} first.`);
     if (program.recipientPolicy === "MEMBER_ONLY") throw new OrderError(`${program.name} is only for your own use, so ${i.name} can't be bought with it. Choose another way to buy it.`);
+    if (program.recipientPolicy === "GIFTABLE_ONLY") {
+      if (giftable.has(i.id)) continue;
+      throw new OrderError(`${program.name} only allows this for items it marks as giftable. Check ${i.name} there, then note it in Connections, or choose another way to buy it.`);
+    }
     if (program.recipientPolicy !== "ALLOWED") throw new OrderError(`Read ${program.name}'s rules on buying for someone else first, then say what they allow in Programs.`);
   }
 }

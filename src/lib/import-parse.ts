@@ -1,5 +1,5 @@
 import { parseMoney, parsePercent } from "./money";
-import { brandKey, safeUrl } from "./text";
+import { brandKey, safeUrl, throughDay } from "./text";
 
 /**
  * Reads a catalog file: CSV, JSON, or a pasted list of brand names. Pure: it
@@ -11,15 +11,21 @@ export type ImportKind = "brands" | "products";
 export interface Issue { row: number; message: string }
 
 export interface BrandRow {
+  /** Where it was in the list, for messages. */
+  row: number;
   name: string;
   websiteUrl: string | null;
   minBps: number | null;
   maxBps: number | null;
   confirmed: boolean;
   exclusions: string;
+  /** A friends-and-family event's own rate, and when it ends. */
+  giftBps: number | null;
+  giftUntil: Date | null;
 }
 
 export interface ProductRow {
+  row: number;
   externalId: string | null;
   brand: string;
   name: string;
@@ -28,6 +34,12 @@ export interface ProductRow {
   bps: number | null;
   confirmed: boolean;
   url: string | null;
+  /** Its page at the program, which only the owner sees. */
+  offerUrl: string | null;
+  /** Marked giftable at the program. Null when the list doesn't say. */
+  giftable: boolean | null;
+  /** When the price ends. */
+  until: Date | null;
   images: string[];
   sizes: string[];
   colors: string[];
@@ -78,6 +90,8 @@ const ALIASES: Record<string, string> = {
   size: "sizes", color: "colors", colour: "colors", colours: "colors",
   category: "categories", activity: "categories", activities: "categories",
   id: "external_id", sku: "external_id", verified: "confirmed",
+  gift: "giftable", friends_and_family: "event_discount", friends_family: "event_discount", ff_discount: "event_discount", ff_until: "event_until",
+  good_through: "until", ends: "until", expires: "until", expiration: "until",
 };
 const column = (h: string) => {
   const k = h.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -123,7 +137,7 @@ function readRows(text: string, kind: ImportKind): { rows: { at: number; row: Ro
 }
 
 const split = (s: string | undefined) => [...new Set((s ?? "").split("|").map((x) => x.trim()).filter(Boolean))].slice(0, 60);
-const yes = (s: string | undefined) => /^(1|true|yes|y|confirmed)$/i.test((s ?? "").trim());
+const yes = (s: string | undefined) => /^(1|true|yes|y|confirmed|giftable)$/i.test((s ?? "").trim());
 
 export function parseImport(text: string, kind: ImportKind): Parsed {
   const out: Parsed = { brands: [], products: [], issues: [] };
@@ -140,6 +154,12 @@ export function parseImport(text: string, kind: ImportKind): Parsed {
       if (bps === null) { issue(`"${row[key]}" is not a discount. Use a percentage such as 40%.`); return undefined; }
       return bps;
     };
+    const date = (key: string): Date | null | undefined => {
+      if (!row[key]) return null;
+      const d = throughDay(row[key]);
+      if (!d) { issue(`"${row[key]}" is not a date. Use one such as 2027-01-31.`); return undefined; }
+      return d;
+    };
     const url = row.url ? safeUrl(row.url) : null;
     if (row.url && !url) issue(`The link "${row.url.slice(0, 60)}" isn't a web address, so it was left out.`);
 
@@ -149,10 +169,12 @@ export function parseImport(text: string, kind: ImportKind): Parsed {
       if (!key) { issue("No brand name."); continue; }
       if (seen.has(key)) { issue(`${name} is listed more than once. The first one is used.`); continue; }
       const a = rate("discount"), b = rate("discount_max");
-      if (a === undefined || b === undefined) continue;
+      const giftBps = rate("event_discount"), giftUntil = date("event_until");
+      if (a === undefined || b === undefined || giftBps === undefined || giftUntil === undefined) continue;
+      if (giftBps !== null && !giftUntil) { issue(`${name}: an event needs its last day.`); continue; }
       seen.add(key);
       const [min, max] = a !== null && b !== null && b < a ? [b, a] : [a, b];
-      out.brands.push({ name, websiteUrl: url, minBps: min ?? max, maxBps: max !== null && max !== min ? max : null, confirmed: yes(row.confirmed), exclusions: (row.exclusions ?? "").slice(0, 500) });
+      out.brands.push({ row: at, giftBps, giftUntil, name, websiteUrl: url, minBps: min ?? max, maxBps: max !== null && max !== min ? max : null, confirmed: yes(row.confirmed), exclusions: (row.exclusions ?? "").slice(0, 500) });
       continue;
     }
 
@@ -164,7 +186,8 @@ export function parseImport(text: string, kind: ImportKind): Parsed {
     if (row.price && price === null) { issue(`${name}: "${row.price}" is not a price.`); continue; }
     if (price !== null && price > msrp) { issue(`${name}: the price is higher than retail.`); continue; }
     const bps = rate("discount");
-    if (bps === undefined) continue;
+    const ends = date("until");
+    if (bps === undefined || ends === undefined) continue;
     const externalId = row.external_id ? row.external_id.slice(0, 120) : null;
     const key = externalId ?? `${brandKey(brand)}/${name.toLowerCase()}`;
     if (seen.has(key)) { issue(`${name} is listed more than once. The first one is used.`); continue; }
@@ -172,6 +195,7 @@ export function parseImport(text: string, kind: ImportKind): Parsed {
     const images = split(row.images).map(safeUrl);
     if (images.includes(null)) issue(`${name}: an image link wasn't a web address, so it was left out.`);
     out.products.push({
+      row: at, offerUrl: null, giftable: row.giftable ? yes(row.giftable) : null, until: ends,
       externalId, brand, name, msrpCents: msrp, priceCents: price, bps, confirmed: yes(row.confirmed), url,
       // Pictures must be https: the app is, and browsers block anything else on it.
       images: images.filter((u): u is string => u !== null && u.startsWith("https:")),

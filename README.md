@@ -37,13 +37,20 @@ npm run build && npm run e2e            # both people, a whole order, in a brows
 - The lowest confirmed price wins. With none, the lowest estimate.
 - Exclusions, expiry dates and switched-off programs are dropped first.
 - A program whose rules haven't been read (`UNREVIEWED`) can only ever estimate, and one for the member alone (`MEMBER_ONLY`) is never offered. The owner says how each item will be bought, and until every program used is marked `ALLOWED` the order can't ask for payment or be marked as ordered (`assertMayBuy` in `src/lib/orders.ts`).
+- A `GIFTABLE_ONLY` program is the member's own, with two exceptions: an item seen marked giftable in the last 14 days, or a brand's friends-and-family event at the event's own rate. Its order items are checked again on the day they're paid for and bought.
 - Prices are frozen onto an order when it is placed.
 
 Money is whole cents; discounts are basis points.
 
+## Connections
+
+Dashboard > Connections covers ExpertVoice, Outdoor Prolink, Pursuit Prolink and The North Face. **None is a live link.** As of December 2026 none of them offers members an API, a feed or an export, and Prolink's terms and ExpertVoice's agreement rule out automated access. So everything is brought in by hand, one item at a time or from a list, and the page says so. Don't add a scraper, a browser script or a stored login to get around that.
+
+`src/lib/connections.ts` holds each program's public rules, with links. `src/lib/connection-status.ts` works out what is due another look. If a program ever grants real access, it belongs beside those, and only then may anything be called live.
+
 ## What stays private
 
-Every page and action checks who is asking on the server. Customers never receive program names, costs or private notes. The site is not indexed. Uploaded photos need a sign-in.
+Every page and action checks who is asking on the server. Customers never receive program names, costs or private notes. A brand known only through the owner's personal discounts isn't listed to them either: shopper pages look brands up only through `brandDirectory` and `brandView`. The site is not indexed. Uploaded photos need a sign-in.
 
 **Do not commit real discount rates, member pricing or brand lists.** They live in the database and come in through Dashboard > Import.
 

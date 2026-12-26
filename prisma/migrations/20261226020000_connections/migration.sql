@@ -1,0 +1,4 @@
+ALTER TYPE "RecipientPolicy" ADD VALUE 'GIFTABLE_ONLY';
+ALTER TABLE "DiscountSource" ADD COLUMN "refreshedAt" TIMESTAMP(3);
+ALTER TABLE "BrandOffer" ADD COLUMN "giftBps" INTEGER, ADD COLUMN "giftUntil" TIMESTAMP(3);
+ALTER TABLE "ProductOffer" ADD COLUMN "url" TEXT, ADD COLUMN "giftSeenAt" TIMESTAMP(3);

@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { searchTextFor } from "./catalog";
+import { isPersonal } from "./connections";
 import { db } from "./db";
 import type { BrandRow, ProductRow } from "./import-parse";
 import { brandKey, slugify } from "./text";
@@ -46,7 +47,8 @@ export async function applyBrands(rows: BrandRow[], sourceId: string): Promise<T
       minBps: r.minBps, maxBps: r.maxBps, exclusions: r.exclusions || null, active: true,
       confidence: r.confirmed ? ("CONFIRMED" as const) : ("REPORTED" as const), lastVerifiedAt: r.confirmed ? now : null,
     });
-    await tx.brandOffer.createMany({ data: rows.filter((r) => !had.has(ids.get(brandKey(r.name))!)).map((r) => ({ brandId: ids.get(brandKey(r.name))!, sourceId, ...terms(r) })) });
+    const event = (r: BrandRow) => (r.giftUntil ? { giftBps: r.giftBps, giftUntil: r.giftUntil } : {});
+    await tx.brandOffer.createMany({ data: rows.filter((r) => !had.has(ids.get(brandKey(r.name))!)).map((r) => ({ brandId: ids.get(brandKey(r.name))!, sourceId, ...terms(r), ...event(r) })) });
     let updated = 0;
     for (const r of rows) {
       const brandId = ids.get(brandKey(r.name))!;
@@ -54,20 +56,27 @@ export async function applyBrands(rows: BrandRow[], sourceId: string): Promise<T
       updated += 1;
       // A bare name says only that the brand is still listed. It never erases a known rate.
       const bare = r.minBps === null && !r.exclusions;
-      await tx.brandOffer.update({ where: { brandId_sourceId: { brandId, sourceId } }, data: bare ? { active: true } : terms(r) });
+      await tx.brandOffer.update({ where: { brandId_sourceId: { brandId, sourceId } }, data: { ...(bare ? { active: true } : terms(r)), ...event(r) } });
     }
     return { created, updated };
   }, { timeout: 120_000, maxWait: 10_000 });
 }
 
-/** Adds or updates products. The price belongs to `sourceId`; other sources' prices are untouched. */
+/**
+ * Adds or updates products. The price belongs to `sourceId`; other sources' prices are untouched.
+ * From a program that is the owner's own, only what is marked giftable goes into the shop.
+ */
 export async function applyProducts(rows: ProductRow[], sourceId: string | null, publish: boolean): Promise<Tally> {
   const tally: Tally = { created: 0, updated: 0 };
+  const source = sourceId ? await db.discountSource.findUniqueOrThrow({ where: { id: sourceId } }) : null;
+  const personal = source !== null && isPersonal(source.recipientPolicy);
   // In batches: one bad connection never undoes a long import that was nearly done.
   for (let at = 0; at < rows.length; at += 100) {
     const batch = rows.slice(at, at + 100);
     await db.$transaction(async (tx) => {
       const { ids } = await ensureBrands(tx, batch.map((r) => ({ name: r.brand })));
+      // Ties the brand to the program, so one that is only here for the owner's own prices isn't listed to shoppers.
+      if (personal) await tx.brandOffer.createMany({ data: [...new Set(batch.map((r) => ids.get(brandKey(r.brand))!))].map((brandId) => ({ brandId, sourceId: source.id })), skipDuplicates: true });
       const categories = await tx.category.findMany();
       const byName = new Map(categories.flatMap((c) => [[c.slug, c], [slugify(c.name), c]] as const));
       const known = await tx.product.findMany({
@@ -84,10 +93,10 @@ export async function applyProducts(rows: ProductRow[], sourceId: string | null,
         const cats = r.categories.map((c) => byName.get(slugify(c))).filter((c) => c !== undefined);
         const variants = (r.sizes.length ? r.sizes : [""]).flatMap((size) => (r.colors.length ? r.colors : [""]).map((color) => ({ size, color }))).filter((v) => v.size || v.color).map((v, sort) => ({ ...v, sort }));
         const base = {
-          name: r.name, msrpCents: r.msrpCents, externalId: r.externalId,
-          searchText: searchTextFor({ name: r.name, brandName: r.brand, categories: cats.map((c) => c.name), colors: r.colors }),
+          name: r.name, msrpCents: r.msrpCents, ...(r.externalId ? { externalId: r.externalId } : {}),
           ...(r.url ? { sourceUrl: r.url } : {}), ...(r.description ? { description: r.description } : {}), ...(r.confirmed ? { lastVerifiedAt: now } : {}),
         };
+        const live = publish && (!personal || r.giftable === true);
         let id: string;
         if (match) {
           id = match.id;
@@ -95,7 +104,7 @@ export async function applyProducts(rows: ProductRow[], sourceId: string | null,
           tally.updated += 1;
         } else {
           id = (await tx.product.create({
-            data: { ...base, brandId, slug: slug(slugify(`${r.brand} ${r.name}`)), status: publish ? "ACTIVE" : "DRAFT", publishedAt: publish ? now : null },
+            data: { ...base, brandId, slug: slug(slugify(`${r.brand} ${r.name}`)), status: live ? "ACTIVE" : "DRAFT", publishedAt: live ? now : null },
             select: { id: true },
           })).id;
           tally.created += 1;
@@ -113,8 +122,14 @@ export async function applyProducts(rows: ProductRow[], sourceId: string | null,
           await tx.productCategory.deleteMany({ where: { productId: id } });
           await tx.productCategory.createMany({ data: cats.map((c) => ({ productId: id, categoryId: c.id })), skipDuplicates: true });
         }
+        // Built from what the product has now, since a price list may leave out its categories and colors.
+        const whole = await tx.product.findUniqueOrThrow({ where: { id }, select: { brand: { select: { name: true } }, categories: { select: { category: { select: { name: true } } } }, variants: { select: { color: true } } } });
+        await tx.product.update({ where: { id }, data: { searchText: searchTextFor({ name: r.name, brandName: whole.brand.name, categories: whole.categories.map((c) => c.category.name), colors: [...new Set(whole.variants.map((v) => v.color).filter(Boolean))] }) } });
         if (sourceId && (r.priceCents !== null || r.bps !== null)) {
-          const terms = { priceCents: r.priceCents, bps: r.priceCents === null ? r.bps : null, excluded: false, confidence: r.confirmed ? ("CONFIRMED" as const) : ("REPORTED" as const), lastVerifiedAt: r.confirmed ? now : null };
+          const terms = { priceCents: r.priceCents, bps: r.priceCents === null ? r.bps : null, excluded: false, confidence: r.confirmed ? ("CONFIRMED" as const) : ("REPORTED" as const), lastVerifiedAt: r.confirmed ? now : null,
+            ...(r.offerUrl ? { url: r.offerUrl } : {}), ...(r.giftable === null ? {} : { giftSeenAt: r.giftable ? now : null }), ...(r.until ? { expiresAt: r.until } : {}) };
+          // A new price isn't held to an old one's end date.
+          if (!r.until) await tx.productOffer.updateMany({ where: { productId: id, sourceId, expiresAt: { lte: now } }, data: { expiresAt: null } });
           await tx.productOffer.upsert({ where: { productId_sourceId: { productId: id, sourceId } }, create: { productId: id, sourceId, ...terms }, update: terms });
         }
       }

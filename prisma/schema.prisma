@@ -84,6 +84,7 @@ enum RecipientPolicy {
   UNREVIEWED
   ALLOWED // buying for family or as a gift is permitted
   MEMBER_ONLY // only the member's own use: never offered to customers
+  GIFTABLE_ONLY // the member's own use, except items marked giftable and friends-and-family events
 }
 
 model DiscountSource {
@@ -103,6 +104,8 @@ model DiscountSource {
   active             Boolean         @default(true)
   expiresAt          DateTime?
   lastVerifiedAt     DateTime?
+  /// When its brands or prices were last brought in by hand. Nothing here syncs by itself.
+  refreshedAt        DateTime?
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
   brandOffers        BrandOffer[]
@@ -140,6 +143,9 @@ model BrandOffer {
   confidence         Confidence     @default(REPORTED)
   excludedCategories String[]       @default([])
   exclusions         String?
+  /// A friends-and-family event: its own rate, and when it ends. Only then may a GIFTABLE_ONLY program's brand be offered.
+  giftBps            Int?
+  giftUntil          DateTime?
   active             Boolean        @default(true)
   expiresAt          DateTime?
   lastVerifiedAt     DateTime?
@@ -263,6 +269,10 @@ model ProductOffer {
   priceCents     Int?
   bps            Int?
   excluded       Boolean        @default(false)
+  /// The item's page at the program. Owner only.
+  url            String?
+  /// When the owner last saw this item marked giftable at the source. Null when it isn't.
+  giftSeenAt     DateTime?
   confidence     Confidence     @default(REPORTED)
   expiresAt      DateTime?
   lastVerifiedAt DateTime?

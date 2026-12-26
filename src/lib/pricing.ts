@@ -12,7 +12,10 @@ import { applyDiscount } from "./money";
  */
 
 export type Confidence = "REPORTED" | "CONFIRMED";
-export type RecipientPolicy = "UNREVIEWED" | "ALLOWED" | "MEMBER_ONLY";
+export type RecipientPolicy = "UNREVIEWED" | "ALLOWED" | "MEMBER_ONLY" | "GIFTABLE_ONLY";
+
+/** How long a giftable mark is believed. Programs change them often, so an old one has to be looked at again. */
+export const GIFT_DAYS = 14;
 
 export interface SourceTerms {
   id: string;
@@ -29,6 +32,9 @@ export interface BrandTerms {
   active: boolean;
   excludedCategories: string[];
   expiresAt: Date | null;
+  /** A friends-and-family event: its own rate, and when it ends. */
+  giftBps: number | null;
+  giftUntil: Date | null;
 }
 
 export interface ProductTerms {
@@ -38,6 +44,8 @@ export interface ProductTerms {
   excluded: boolean;
   confidence: Confidence;
   expiresAt: Date | null;
+  /** When the owner last saw it marked giftable. */
+  giftSeenAt: Date | null;
 }
 
 export interface PricingInput {
@@ -63,7 +71,7 @@ export interface Candidate {
 export interface Rejection {
   sourceId: string;
   sourceName: string;
-  why: "inactive" | "expired" | "member-only" | "excluded" | "no-rate" | "above-retail";
+  why: "inactive" | "expired" | "member-only" | "not-giftable" | "gift-unchecked" | "excluded" | "no-rate" | "above-retail";
 }
 
 export interface Quote {
@@ -83,6 +91,20 @@ export interface Quote {
 }
 
 const isPast = (d: Date | null, now: Date) => d !== null && d.getTime() <= now.getTime();
+/** Too long since someone looked for it to still be relied on. */
+export const isStale = (seen: Date, now: Date = new Date()) => now.getTime() - seen.getTime() > GIFT_DAYS * 864e5;
+
+/**
+ * Why a GIFTABLE_ONLY program may be used to buy this for someone else, if it may:
+ * the item itself is marked giftable, or its brand is running a friends-and-family event.
+ */
+export function giftBasis(own: ProductTerms | undefined, brand: BrandTerms | undefined, categorySlugs: string[], now: Date = new Date()): "item" | "event" | "stale" | null {
+  if (own?.excluded) return null;
+  const marked = own?.giftSeenAt && !isPast(own.expiresAt, now) ? own.giftSeenAt : null;
+  if (marked && !isStale(marked, now)) return "item";
+  const event = brand?.active && brand.giftUntil && !isPast(brand.giftUntil, now) && !isPast(brand.expiresAt, now) && !brand.excludedCategories.some((c) => categorySlugs.includes(c));
+  return event ? "event" : marked ? "stale" : null;
+}
 
 export function quote(input: PricingInput, now: Date = new Date()): Quote {
   const candidates: Candidate[] = [];
@@ -101,12 +123,17 @@ export function quote(input: PricingInput, now: Date = new Date()): Quote {
     if (source.recipientPolicy === "MEMBER_ONLY") { reject("member-only"); continue; }
     // An exclusion stands even if the row that recorded it has since expired.
     if (own?.excluded) { reject("excluded"); continue; }
+    const gift = source.recipientPolicy === "GIFTABLE_ONLY" ? giftBasis(own, brand, input.categorySlugs, now) : null;
+    if (source.recipientPolicy === "GIFTABLE_ONLY" && gift !== "item" && gift !== "event") { reject(gift === "stale" ? "gift-unchecked" : "not-giftable"); continue; }
 
     let cents: number | null = null;
     let confirmed = false;
 
     const ownIsLive = own !== undefined && !isPast(own.expiresAt, now);
-    if (ownIsLive && own.priceCents !== null) {
+    if (gift === "event") {
+      // The event has its own terms. The member's own price is not what a friend pays.
+      if (brand!.giftBps !== null) cents = applyDiscount(input.msrpCents, brand!.giftBps);
+    } else if (ownIsLive && own.priceCents !== null) {
       cents = own.priceCents;
       confirmed = own.confidence === "CONFIRMED";
     } else if (ownIsLive && own.bps !== null) {
