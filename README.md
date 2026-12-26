@@ -46,6 +46,10 @@ Money is whole cents; discounts are basis points.
 
 Dashboard > Connections covers ExpertVoice, Outdoor Prolink, Pursuit Prolink and The North Face. **None is a live link.** As of December 2026 none of them offers members an API, a feed or an export, and Prolink's terms and ExpertVoice's agreement rule out automated access. So everything is brought in by hand, one item at a time or from a list, and the page says so. Don't add a scraper, a browser script or a stored login to get around that.
 
+The owner's own signed-in phone is the link to a membership. `/admin/add` takes a link from the share sheet (`share_target` on Android, a shortcut on iPhone) and opens that item's form or price check. Text pasted from a page is read in the browser by `src/lib/listing.ts` and never saved.
+
+A public retail catalog is a different thing from a membership. If one is ever added for finding products, its prices, stock and estimates must never be shown as a program's own or as checked.
+
 `src/lib/connections.ts` holds each program's public rules, with links. `src/lib/connection-status.ts` works out what is due another look. If a program ever grants real access, it belongs beside those, and only then may anything be called live.
 
 ## What stays private

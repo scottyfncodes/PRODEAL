@@ -82,6 +82,10 @@ const isTheirs = (provider: Provider, url: string) => {
   return provider.hosts.some((h) => host === h || host.endsWith(`.${h}`));
 };
 
+/** Whose page a link is. The two Prolink stores share a site, so an address both could own goes to the first. */
+export const providerForUrl = (url: string): Provider | undefined =>
+  PROVIDERS.find((p) => p.slug === "pursuit-prolink" && /\/pursuit/i.test(new URL(url).pathname) && isTheirs(p, url)) ?? PROVIDERS.find((p) => isTheirs(p, url));
+
 /** Fits a list to the program it came from: its links stay with the owner, its photos are left out, and nothing is called giftable that can't be. */
 export function forProvider(provider: Provider | undefined, rows: ProductRow[]): { rows: ProductRow[]; issues: Issue[] } {
   if (!provider) return { rows, issues: [] };

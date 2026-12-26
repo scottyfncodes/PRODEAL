@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
   const open = pathname === "/login" || pathname.startsWith("/welcome/") || pathname.startsWith("/api/cron/");
   if (!open && !request.cookies.has(SESSION_COOKIE)) {
     const url = new URL("/login", request.url);
-    if (pathname !== "/" && request.method === "GET") url.searchParams.set("next", pathname);
+    if (pathname !== "/" && request.method === "GET") url.searchParams.set("next", pathname + request.nextUrl.search);
     return NextResponse.redirect(url);
   }
 

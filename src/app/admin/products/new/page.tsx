@@ -3,19 +3,11 @@ import Link from "next/link";
 import { ProductForm } from "@/components/admin/ProductForm";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { splitBrand } from "@/lib/listing";
 import { moneyInput } from "@/lib/money";
-import { brandKey, safeUrl, titleFromUrl } from "@/lib/text";
+import { safeUrl, titleFromUrl } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Add a product" };
-
-/** "The North Face Mens 1996 Jacket" split into a brand on file and the rest, when one matches. */
-async function splitTitle(title: string): Promise<{ brand: string; name: string }> {
-  const words = title.split(/\s+/);
-  const starts = words.slice(0, 4).map((_, i) => ({ key: brandKey(words.slice(0, i + 1).join(" ")), length: i + 1 }));
-  const known = await db.brand.findMany({ where: { matchKey: { in: starts.map((s) => s.key).filter(Boolean) } } });
-  const best = starts.reverse().map((s) => ({ s, b: known.find((k) => k.matchKey === s.key) })).find((x) => x.b);
-  return best ? { brand: best.b!.name, name: words.slice(best.s.length).join(" ") } : { brand: "", name: title };
-}
 
 export default async function NewProduct({ searchParams }: PageProps<"/admin/products/new">) {
   await requireAdmin();
@@ -36,7 +28,8 @@ export default async function NewProduct({ searchParams }: PageProps<"/admin/pro
       </>
     );
   }
-  const { brand, name } = await splitTitle(asked?.title || (link ? titleFromUrl(link) : ""));
+  const brands = await db.brand.findMany({ select: { name: true } });
+  const { brand, name } = splitBrand(asked?.title || (link ? titleFromUrl(link) : ""), brands.map((b) => b.name));
   return (
     <>
       <Link className="crumb" href={asked ? "/admin/requests" : "/admin/products"}>{asked ? "Requests" : "Products"}</Link>

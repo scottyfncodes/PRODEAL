@@ -14,7 +14,7 @@ const MIN_PASSWORD = 10;
 const passwordProblem = (p: string) => (p.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters.` : p.length > 200 ? "That's longer than a password can be." : null);
 
 /** Only a path on this site. "//elsewhere.com" and "/\elsewhere.com" are not. */
-const localPath = (next: string) => (/^\/(?![/\\])[\w\-/?=&%.]*$/.test(next) ? next : "/");
+const localPath = (next: string) => (/^\/(?![/\\])[\w\-/?=&%.+*]*$/.test(next) ? next : "/");
 
 export async function signIn(_: FormState, form: FormData): Promise<FormState> {
   const email = text(form, "email", 200).toLowerCase();
@@ -30,7 +30,7 @@ export async function signIn(_: FormState, form: FormData): Promise<FormState> {
   if (!user || !right || user.disabledAt) return fail("That email and password don't match.");
   await clearLimit(perPerson);
   await startSession(user.id);
-  redirect(localPath(text(form, "next", 300)));
+  redirect(localPath(text(form, "next", 3000)));
 }
 
 export async function signOut(): Promise<void> {

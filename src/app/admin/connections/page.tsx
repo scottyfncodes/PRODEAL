@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { connections } from "@/lib/connection-status";
@@ -10,7 +11,7 @@ const OFFERS = { item: "Giftable items can be bought for others", event: "Friend
 
 export default async function Connections() {
   await requireAdmin();
-  const all = await connections();
+  const [all, host] = await Promise.all([connections(), headers().then((h) => h.get("host") ?? "")]);
   return (
     <>
       <h1>Connections</h1>
@@ -27,6 +28,19 @@ export default async function Connections() {
           </Link></li>
         ))}
       </ul>
+      <section className="block"><h2>Add from your phone</h2>
+        <p>Find an item in your own account, tap Share, then PRODEAL. New items open ready to fill in. Ones on file open at their price.</p>
+        <div><details className="fold"><summary>Set it up on iPhone</summary><div>
+          <ol className="steps">
+            <li>In Shortcuts, tap + and name it PRODEAL.</li>
+            <li>Add <strong>URL Encode</strong>. Tap its input and choose Shortcut Input.</li>
+            <li>Add <strong>Open URLs</strong>, with this address and then the URL Encoded Text:<br /><code>https://{host}/admin/add?url=</code></li>
+            <li>In the shortcut&rsquo;s details, turn on <strong>Show in Share Sheet</strong>.</li>
+          </ol>
+          <p className="muted small">It opens in Safari, so sign in to PRODEAL there once.</p>
+        </div></details>
+        <details className="fold"><summary>Set it up on Android</summary><div><p>Open PRODEAL in Chrome and choose Install app. It then shows up when you tap Share.</p></div></details></div>
+      </section>
     </>
   );
 }
