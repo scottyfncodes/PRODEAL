@@ -10,7 +10,7 @@ import { emailConfigured, flushEmail, queueEmail, sendSoon } from "@/lib/email";
 import { requesterInvite } from "@/lib/email-templates";
 import { checked, done, fail, isEmail, text, texts, type FormState } from "@/lib/forms";
 import { STATUSES } from "@/lib/gear-status";
-import { findLogo, toLogo } from "@/lib/logo";
+import { findLogo, toLogo, type Missing } from "@/lib/logo";
 import { parseMoney, parsePercent } from "@/lib/money";
 import { addNote, RequestError, sendQuote, setStatus } from "@/lib/requests";
 import { brandKey, hostOf, plural, safeUrl, slugify } from "@/lib/text";
@@ -105,6 +105,9 @@ export async function noteToSelf(number: number, _: FormState, form: FormData): 
 
 // ---------------------------------------------------------------- brands
 
+/** The owner chose the name in type over a logo, so none is looked for again. */
+const BY_NAME = "";
+
 /** The usual discount, or a range. Typed in either order. */
 function discount(form: FormData): { minBps: number | null; maxBps: number | null } {
   const a = rate(form, "min", "Discount"), b = rate(form, "max", "Highest discount");
@@ -135,7 +138,7 @@ export async function saveBrand(id: string | null, _: FormState, form: FormData)
     const logo = text(form, "logoUrl", 60);
     const picked = texts(form, "category", 30);
     const data = {
-      name, matchKey, ...deal, programId, websiteUrl: link(form, "websiteUrl", "Website"), logoUrl: /^\/media\/[a-z0-9]+$/.test(logo) ? logo : null,
+      name, matchKey, ...deal, programId, websiteUrl: link(form, "websiteUrl", "Website"), logoUrl: /^\/media\/[a-z0-9]+$/.test(logo) ? logo : old && old.logoUrl !== null ? BY_NAME : null,
       blurb: text(form, "blurb", 300) || null, categories: CATEGORIES.map((c) => c.slug).filter((s) => picked.includes(s)), exclusions: text(form, "exclusions", 600), restrictions: text(form, "restrictions", 600),
       notes: text(form, "notes", 1000), hidden: checked(form, "hidden"), confirmedAt: !confirmed ? null : same ? old.confirmedAt : new Date(),
     };
@@ -188,12 +191,43 @@ export async function uploadLogo(form: FormData): Promise<{ url?: string; error?
   }
 }
 
-export async function logoFromSite(site: string): Promise<{ url?: string; error?: string }> {
+export async function logoFromSite(site: string, name: string): Promise<{ url?: string; error?: string }> {
   await requireAdmin();
   const url = safeUrl(String(site));
   if (!url) return { error: "Add the brand’s website first." };
-  const logo = await findLogo(url).catch(() => null);
-  return logo ? { url: await keepLogo(logo) } : { error: `Couldn’t find one on ${hostOf(url)}. Save it from the site and add it here.` };
+  if (!brandKey(String(name))) return { error: "Add the brand’s name first." };
+  const logo = await findLogo(url, String(name).slice(0, 80));
+  if (typeof logo !== "string") return { url: await keepLogo(logo) };
+  const host = hostOf(url);
+  return { error: { away: `${host} didn’t answer. Check the address, or add a picture here.`, other: `${host} doesn’t seem to be this brand’s site. Check the address.`, none: `Couldn’t find one on ${host}. Save it from the site and add it here.` }[logo] };
+}
+
+export interface LogoResult { id: string; url?: string; missing?: Missing }
+
+/** Looks for a few brands' logos at once. The page asks again with the next few until every brand has been tried. */
+export async function findLogos(ids: string[]): Promise<LogoResult[]> {
+  await requireAdmin();
+  if (!Array.isArray(ids)) return [];
+  const brands = await db.brand.findMany({ where: { id: { in: ids.slice(0, 8).map(String) }, logoUrl: null, websiteUrl: { not: null } }, select: { id: true, name: true, websiteUrl: true } });
+  return Promise.all(brands.map(async ({ id, name, websiteUrl }) => {
+    // One slow site never holds up the rest.
+    const logo = await Promise.race([findLogo(websiteUrl!, name).catch(() => "none" as const), new Promise<Missing>((done) => setTimeout(done, 40_000, "away"))]);
+    if (typeof logo === "string") return { id, missing: logo };
+    const url = await keepLogo(logo);
+    // Someone may have added one by hand meanwhile. Theirs stays.
+    const { count } = await db.brand.updateMany({ where: { id, logoUrl: null }, data: { logoUrl: url } });
+    if (!count) await db.media.deleteMany({ where: { id: url.replace("/media/", "") } });
+    return { id, url: count ? url : undefined };
+  }));
+}
+
+/** The name in type instead of the logo that was found. */
+export async function nameInstead(id: string): Promise<void> {
+  await requireAdmin();
+  const brand = await db.brand.findUnique({ where: { id: String(id) }, select: { logoUrl: true } });
+  if (!brand?.logoUrl) return;
+  await db.brand.update({ where: { id: String(id) }, data: { logoUrl: BY_NAME } });
+  await db.media.deleteMany({ where: { id: brand.logoUrl.replace("/media/", "") } });
 }
 
 // -------------------------------------------------------------- programs

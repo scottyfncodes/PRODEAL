@@ -52,6 +52,8 @@ Automatic email is optional. Set `RESEND_API_KEY` and `EMAIL_FROM` and both peop
 
 Every page and action checks who is asking on the server. Program names, how something is bought and private notes never reach the person asking. The site is not indexed. Logos need a sign-in.
 
+Logos come from each brand's own home page: one tap at Brands, Logos looks for every missing one. Only a page that names the brand is trusted, and any logo that's wrong can go back to the name with a tap.
+
 **Do not commit real discount rates, member pricing or brand lists.** They live in the database.
 
 ## The old shop

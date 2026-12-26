@@ -16,6 +16,7 @@ export default async function Brands() {
     <>
       <div className="head"><h1>Brands</h1><Link className="btn small" href="/admin/brands/new">Add a brand</Link></div>
       <p className="muted intro">Check a discount in your own account, type it in, confirm. Until then nobody else sees the brand.</p>
+      <p className="links wall-link"><Link href="/admin/brands/logos">Logos<span className="muted small num">{brands.filter((b) => b.logoUrl).length} of {brands.length}</span></Link></p>
       <BrandList brands={brands.map((b) => {
         const policy = b.program?.policy;
         // A program that turns out to be for the owner alone takes its brands back off the page.

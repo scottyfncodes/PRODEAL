@@ -114,6 +114,12 @@ try {
   await owner.shot("brand", true); await owner.fits("the brand form");
   await button(o, "Save").click();
   await owner.sees("Saved, and live in the directory.");
+  await owner.go("/admin/brands"); await o.getByRole("link", { name: /^Logos/ }).click(); await o.waitForURL(/logos/);
+  ok("the logo page has the one that was added", (await o.locator(".wall img").count()) === 1);
+  await button(o, /^Find \d+ logos/).click();
+  await owner.sees("None found.", "looking for logos copes with sites that don't answer");
+  await owner.sees("Its site didn’t answer", "and says which");
+  await owner.shot("logos", true); await owner.fits("the logo page");
   await owner.go("/admin/settings");
   await o.getByLabel("Your phone number").fill("(555) 010-2030");
   await o.getByLabel("How to pay you").fill("Venmo @olive-owner, or a check is fine.");
@@ -260,6 +266,8 @@ try {
   await owner.go("/admin/brands"); await o.getByLabel("Search brands").fill("cairn"); await o.getByRole("link", { name: "Cairn" }).click();
   await o.waitForURL(/brands\/c/);
   o.once("dialog", (d) => d.accept()); await button(o, "Remove").click(); await o.waitForURL(`${BASE}/admin/brands`);
+  await owner.go("/admin/brands/logos"); await button(o, "Use the name for North Ridge").click(); await o.locator(".wall").waitFor({ state: "detached" }); await o.waitForLoadState("networkidle");
+  ok("a logo can go back to the name, and its picture goes too", (await db.brand.findUnique({ where: { slug: "north-ridge" } })).logoUrl === "" && (await db.media.count()) === 0);
   await walt.go("/brands/cairn"); await walt.sees("Off the trail", "a brand can be removed");
   const eve = await person("eve");
   await owner.go("/admin/people"); await o.getByLabel("Name").fill("Eve Other"); await o.getByLabel("Email").fill("eve@example.test"); await button(o, "Invite").click();
