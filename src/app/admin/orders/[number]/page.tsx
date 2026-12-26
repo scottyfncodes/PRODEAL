@@ -45,6 +45,8 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
       {limited.map((p) => <p key={p.id}>{p.recipientPolicy === "MEMBER_ONLY" ? <><Link className="link" href={`/admin/sources/${p.id}`}>{p.name}</Link> is only for your own use. Choose another way to buy these items.</> : p.recipientPolicy === "GIFTABLE_ONLY" ? <>{p.name} only allows this for items it marks as giftable. Check {o.items.filter((i) => !i.removed && i.buyWith === p.id && !giftable.has(i.id)).map((i) => i.name).join(", ")} in <Link className="link" href={providerFor(p.slug) ? `/admin/connections/${p.slug}` : `/admin/sources/${p.id}`}>{providerFor(p.slug) ? "Connections" : "Programs"}</Link>, or choose another way to buy.</> : <>Read <Link className="link" href={`/admin/sources/${p.id}`}>{p.name}</Link>&rsquo;s rules on buying for someone else, then say what they allow.</>}{p.restrictions && <><br /><span className="muted small">{p.restrictions}</span></>}</p>)}
     </div>
   );
+  // A program that's cleared can still have a condition, and this is where the buying happens.
+  const conditions = programs.filter((p) => used.has(p.id) && p.restrictions && !limited.includes(p)).map((p) => <p className="muted small" key={p.id}>{p.name}: {p.restrictions}</p>);
 
   const payment = o.confirmedTotal !== null && o.status !== "CANCELED" && (
     <section className="block" key="payment">
@@ -75,7 +77,7 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
       {editable && (
         <section className="block">
           {o.status === "AWAITING_PAYMENT" ? null : <h2>{o.status === "REQUESTED" ? "Check and confirm" : "Prices"}</h2>}
-          {rules}
+          {rules}{conditions}
           {o.status === "AWAITING_PAYMENT" ? (
             <details className="fold"><summary>Change prices or the total<small>{moneyExact(o.confirmedTotal ?? 0)}</small></summary><div><OrderEditor order={o} programs={programs} action={confirmOrderAction.bind(null, number)} /></div></details>
           ) : <OrderEditor order={o} programs={programs} action={confirmOrderAction.bind(null, number)} />}
@@ -85,7 +87,7 @@ export default async function Order({ params }: PageProps<"/admin/orders/[number
 
       {o.status === "PAYMENT_RECEIVED" && (
         <section className="block"><h2>Place it with the brand</h2><p>Buy the items below through your own account, then mark it ordered.</p>
-          {rules}
+          {rules}{conditions}
           <ActionForm action={status} submit="Mark ordered"><input type="hidden" name="status" value="ORDERED" /><Notify /></ActionForm>
         </section>
       )}

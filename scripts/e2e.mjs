@@ -173,8 +173,9 @@ try {
   await owner.go("/admin/orders/1");
   await owner.sees("You can’t buy this yet"); await owner.sees("Friends and family rules not checked.");
   await owner.shot("blocked"); await owner.fits("an order its program doesn't allow yet");
-  await db.discountSource.updateMany({ data: { recipientPolicy: "ALLOWED", restrictions: null } });
+  await db.discountSource.updateMany({ data: { recipientPolicy: "ALLOWED", restrictions: "Fine, if you are the purchaser." } });
   await owner.go("/admin/orders/1");
+  await owner.sees("Fine, if you are the purchaser.", "a cleared program's condition stays in view"); await owner.shot("condition"); await owner.fits("a program's condition");
   await o.getByLabel("Price each").nth(1).fill("24");
   await o.getByLabel("Your cost").first().fill("113"); await o.getByLabel("Your cost").nth(1).fill("24");
   await o.getByLabel("Shipping").fill("9.95"); await o.getByLabel("Tax").fill("8.12");
@@ -192,6 +193,9 @@ try {
   await owner.go("/admin/orders/1");
   await owner.sees("says they sent it by Venmo");
   await o.getByRole("button", { name: "Record payment" }).click();
+  await o.getByRole("button", { name: "Mark ordered" }).waitFor();
+  await owner.sees("Fine, if you are the purchaser.", "and is there when it's time to buy");
+  ok("the customer never sees a program's condition", !(await (await w.request.get(`${BASE}/orders/1`)).text()).includes("purchaser"));
   await o.getByRole("button", { name: "Mark ordered" }).click();
   await o.getByLabel("Carrier").fill("UPS"); await o.getByLabel("Tracking number").fill("1Z999"); await o.getByLabel("Tracking link").fill("https://www.ups.com/track?tracknum=1Z999");
   await owner.shot("tracking");
@@ -304,7 +308,11 @@ try {
   ok("eligible brands stay with the owner", !/Hush/.test(await shopper("/brands")));
   await owner.go("/admin/connections/the-north-face");
   await o.getByRole("button", { name: "Set it up" }).click();
-  await owner.sees("it’s all just for you"); await owner.shot("personal"); await owner.fits("a personal program");
+  await owner.sees("it’s all just for you");
+  await db.discountSource.update({ where: { slug: "the-north-face" }, data: { restrictions: "Ask before buying for anyone else." } });
+  await owner.go("/admin/connections/the-north-face");
+  await owner.sees("Ask before buying for anyone else.", "the owner's own terms come before the published ones");
+  await o.getByRole("heading", { name: "Its rules" }).scrollIntoViewIfNeeded(); await owner.shot("personal"); await owner.fits("a personal program");
   ok("connections are closed to customers", (await walt.go("/admin/connections")) === 404 && (await walt.go("/admin/connections/expertvoice")) === 404);
 
   console.log("\nKeeping people apart");
