@@ -6,7 +6,7 @@ import { percent } from "@/lib/money";
 import { plural } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Discount programs" };
-const POLICY = { UNREVIEWED: "Rules not read yet, so orders wait", ALLOWED: "Fine to buy for others", GIFTABLE_ONLY: "Giftable items only. The rest is just for you", MEMBER_ONLY: "Only for you, so never offered" };
+const POLICY = { UNREVIEWED: "Rules not read yet, so orders wait", ALLOWED: "Fine to buy for others", GIFTABLE_ONLY: "Giftable items and brand events only", MEMBER_ONLY: "Only for you, so never offered" };
 
 export default async function Sources() {
   await requireAdmin();
