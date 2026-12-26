@@ -124,6 +124,13 @@ describe("any other brand's listing", () => {
     expect(prices(at("rei.com", 137.83))?.[0]).toBeNull();
     expect(prices(at("rei.com", 100), at("evo.com", 190))?.[0]).toBeNull();
   });
+  it("doesn't pass on a store's slips", () => {
+    // $44.95 lost its point, and a model year was read as a price.
+    expect(prices(at("campsaver.com", 28, 4495))).toEqual([null, 2800, "campsaver.com"]);
+    expect(prices(at("bhphotovideo.com", 13048))?.[0]).toBeNull();
+    expect(prices(at("bhphotovideo.com", 5000), at("rei.com", 5000))?.[0]).toBe(500000);
+    expect(retailName("Women's Pine Ridge Birdie Skis - - 2026", maker)).toBe("Women's Birdie Skis - 2026");
+  });
   it("believes only the brand's own store and known outdoor shops", () => {
     expect(prices(at("some-reseller.shop", 200))).toBeNull();
     expect(prices(at("rei.com", 200, null, { condition: "used" }))).toBeNull();

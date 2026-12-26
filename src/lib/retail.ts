@@ -59,7 +59,9 @@ export function makerKey(name: string): string {
 }
 
 export interface StoreOffer { url: string; store: string; regularCents: number | null; nowCents: number; inStock: boolean }
-interface Seen extends StoreOffer { wasCents: number | null; own: boolean; outlet: boolean }
+interface Seen extends StoreOffer { wasCents: number | null; own: boolean; outlet: boolean; slip: boolean }
+/** The most one shop is believed about alone. */
+const LONE = 250_000;
 
 const OWN = new RegExp(`^(?:${[...GENERIC, "equipment", "usa", "america", "na", "store", "shop", "mountaineering", "mtn", "pro", "co", "life", "world", "ride", "wear"].join("|")})*$`);
 /** Whether a web address is the maker's own: "us.icebreaker.com", "blackdiamondequipment.com". A name with anything else added isn't. */
@@ -80,7 +82,9 @@ export function storeOffer(raw: unknown, maker: Maker = NORTH_FACE): StoreOffer 
     if (price.currency !== "USD" || o.condition !== "new" || !nowCents) return [];
     const own = maker.store ? store === maker.store : ownStore(maker.name, store), outlet = OUTLETS.has(store), was = cents(price.compare_at_price);
     if (!own && (maker.store || (!outlet && !SHOPS.has(store)))) return [];
-    return [{ url, store, own, outlet, nowCents, wasCents: was !== null && was > nowCents ? was : null, regularCents: null, inStock: o.availability === "InStock" }];
+    // A crossed-out price many times over is a slip in the store's own data, so what the regular price is isn't known.
+    const slip = was !== null && was > nowCents * 4.5;
+    return [{ url, store, own, outlet, slip, nowCents, wasCents: was !== null && was > nowCents && !slip ? was : null, regularCents: null, inStock: o.availability === "InStock" }];
   });
   const selling = seen.filter((o) => !o.outlet);
   if (!selling.length) return null;
@@ -88,13 +92,14 @@ export function storeOffer(raw: unknown, maker: Maker = NORTH_FACE): StoreOffer 
   let regularCents: number | null;
   if (maker.store) {
     // The North Face's regular prices are whole dollars. Anything else is a sale, and without the old price the regular one isn't known.
-    const { wasCents, nowCents } = selling[0];
-    regularCents = wasCents ?? (nowCents % 100 === 0 ? nowCents : null);
+    const { wasCents, nowCents, slip } = selling[0];
+    regularCents = wasCents ?? (nowCents % 100 === 0 && !slip ? nowCents : null);
   } else {
-    const says = seen.flatMap((o) => (o.wasCents ? [{ ...o, asks: o.wasCents }] : !o.outlet && everyday(o.nowCents) ? [{ ...o, asks: o.nowCents }] : [])).sort((a, b) => b.asks - a.asks);
+    const says = seen.flatMap((o) => (o.wasCents ? [{ ...o, asks: o.wasCents }] : !o.outlet && !o.slip && everyday(o.nowCents) ? [{ ...o, asks: o.nowCents }] : [])).sort((a, b) => b.asks - a.asks);
     // The highest price two stores agree on. Failing that the maker's own, or the only one going, unless stores are far apart.
     const agreed = says.find((o) => says.some((x) => x.store !== o.store && alike(x.asks, o.asks))) ?? says.find((o) => o.own);
-    regularCents = (agreed ?? (says.length && says[0].asks <= says.at(-1)!.asks * 1.5 ? says[0] : null))?.asks ?? null;
+    // One shop's word isn't enough for a very high price: some lose the decimal point.
+    regularCents = (agreed ?? (says.length && says[0].asks <= Math.min(says.at(-1)!.asks * 1.5, LONE) ? says[0] : null))?.asks ?? null;
   }
   // The cheapest that has it, the maker's own store first when it's no dearer.
   const [best] = [...selling].sort((a, b) => Number(b.inStock) - Number(a.inStock) || (alike(a.nowCents, b.nowCents) ? Number(b.own) - Number(a.own) : a.nowCents - b.nowCents));
@@ -130,6 +135,7 @@ export function retailName(title: string, maker: Maker = NORTH_FACE): string {
   name = name.replace(/\s+/g, " ").replace(/\b(wo)?men'?s'?(?=\s|$)/gi, (_, w) => (w ? "Women's" : "Men's")).replace(/^[\s,:-]+|[\s,:-]+$/g, "");
   const gender = /(?:^|\s)-?\s*(Men's|Women's)$/.exec(name) ?? /\s(Men's|Women's)\s/.exec(name);
   if (gender && !/^(?:Men's|Women's)/.test(name)) name = `${gender[1]} ${name.replace(gender[1], " ")}`.replace(/\s+-?\s*$/, "").replace(/\s+/g, " ");
+  name = name.replace(/(?: -)+ -(?= )/g, " -").replace(/ - \+ /g, " + ").replace(/[\s,-]+one size(?: fits (?:most|all))?$/i, "");
   return name.slice(0, 160);
 }
 
@@ -195,7 +201,7 @@ export function categoriesFor(name: string, type?: string): string[] {
 const BY_SIZE = /duffel|luggage|suitcase/, BY_SIZE_TOO = /tent|tarp|shelter|sleeping|quilt|hammock|cooler|bottle|tumbler|mug|cup|rope|webbing|cordage|dry-?bag|sack|cookware|pots?\b|stove|kayak|canoe|raft|paddle|binocular|scope|rug|blanket|awning|crate/;
 /** What an ending says about the item itself. Any other on clothes and shoes is its color. */
 const MEANS = /\b(?:ski|snow|pair|pack|long|short|regular|tall|wide|narrow|slim|relaxed|low|mid|high|men|women|insulated|waterproof|lined|sale|new|set)\b/i;
-const NOT_GEAR = /\b(?:replacement|spare|sticker|decal|gift ?card|patch kit|repair kit|strollers?|car seats?|ammo|ammunition|rifles?|shotguns?|pistols?|handguns?|cbd|used|demo|jr|refurbished|blemished)\b/i;
+const NOT_GEAR = /\b(?:replacement|spare|sticker|decal|gift ?card|patch kit|repair kit|strollers?|car seats?|ammo|ammunition|rifles?|shotguns?|pistols?|handguns?|cbd|tennis|pickleball|padel|racquet|batting|(?:cine )?lens(?:es)? (?:set|kit)|used|demo|jr|refurbished|blemished)\b/i;
 const KIDS = /\b(?:kids?|boys?|girls?|toddlers?|baby|infants?|teens?|youth|juniors?)\b['’]?s?|\bcollection$|gift card/i;
 
 /** Whether a listing says it's this maker's. */
