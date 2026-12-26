@@ -3,13 +3,13 @@ import type { Prisma, RecipientPolicy } from "@prisma/client";
 import { db } from "./db";
 
 /**
- * The one rule for what a requester sees: a brand the owner confirmed by hand,
- * with a discount, that isn't hidden, through a membership whose rules the owner
- * has read and that lets them buy for someone else. Every requester-facing query goes through this.
+ * The one rule for what a requester sees: a brand the owner confirmed by hand
+ * that isn't hidden, through a membership whose rules the owner has read and that
+ * lets them buy for someone else. Without a confirmed discount it's "price on request".
+ * Every requester-facing query goes through this.
  */
 export const listed = {
   confirmedAt: { not: null },
-  minBps: { not: null },
   hidden: false,
   OR: [{ programId: null }, { program: { policy: { in: ["ALLOWED", "GIFTABLE_ONLY"] } } }],
 } satisfies Prisma.BrandWhereInput;

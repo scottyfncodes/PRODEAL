@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { listedBrand, listedBrands } from "@/lib/brands";
 import { db } from "@/lib/db";
 import { flushEmail } from "@/lib/email";
+import { offText } from "@/lib/pricing";
 import { addNote, answerQuote, myRequest, myRequests, pendingCount, sendQuote, setStatus, submitRequest, withdraw, type Ask, type QuoteInput } from "@/lib/requests";
 import { world } from "./setup";
 
@@ -21,14 +22,19 @@ const mails = (to: string) => db.emailMessage.findMany({ where: { to }, orderBy:
 describe("which brands are shown", () => {
   const shown = async () => (await listedBrands()).map((b) => b.name);
   const set = (data: object) => db.brand.update({ where: { id: w.brand.id }, data });
-  it("shows a brand only once it's confirmed, with a discount, and not hidden", async () => {
+  it("shows a brand only once it's confirmed and not hidden", async () => {
     expect(await shown()).toEqual(["North Ridge"]);
-    for (const off of [{ confirmedAt: null }, { minBps: null }, { hidden: true }]) {
+    for (const off of [{ confirmedAt: null }, { hidden: true }]) {
       await set(off);
       expect(await shown()).toEqual([]);
       expect(await listedBrand("north-ridge")).toBeNull();
       await set({ confirmedAt: new Date(), minBps: 4000, hidden: false });
     }
+  });
+  it("shows one without a confirmed discount as price on request, and never guesses at a price", async () => {
+    await set({ minBps: null });
+    expect(offText((await listedBrand("north-ridge"))!)).toBe("Price on request");
+    expect(await read(await submit())).toMatchObject({ brandId: w.brand.id, retailCents: 20000, estLowCents: null, estHighCents: null });
   });
   it("shows nothing from a program whose rules forbid it, or haven't been read", async () => {
     for (const [policy, there] of [["MEMBER_ONLY", 0], ["UNREVIEWED", 0], ["GIFTABLE_ONLY", 1], ["ALLOWED", 1]] as const) {

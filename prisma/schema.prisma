@@ -87,7 +87,7 @@ model Program {
   brands     Brand[]
 }
 
-/// A brand is listed only once its discount is confirmed by hand (see lib/brands.ts).
+/// A brand is listed only once the owner has confirmed it by hand (see lib/brands.ts).
 model Brand {
   id           String        @id @default(cuid())
   slug         String        @unique
@@ -96,14 +96,16 @@ model Brand {
   name         String
   blurb        String?
   websiteUrl   String?
+  /// Null until one is found. Empty when the owner prefers the name.
   logoUrl      String?
+  logoTriedAt  DateTime?
   /// Slugs from lib/categories.ts.
   categories   String[]      @default([])
-  /// The typical discount, or its low end when it varies.
+  /// The typical discount, or its low end when it varies. Only ever typed by the owner. Null: price on request.
   minBps       Int?
   /// The high end when it varies.
   maxBps       Int?
-  /// When the owner last checked that discount in their own account. Null means not confirmed.
+  /// When the owner last checked, in their own account, that they can buy it (and its discount, if given). Null means not confirmed.
   confirmedAt  DateTime?
   /// What the discount doesn't cover. Shown to the requester.
   exclusions   String        @default("")

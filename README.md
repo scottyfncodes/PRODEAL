@@ -2,7 +2,7 @@
 
 Premium gear. Insider prices. A private directory of outdoor brands with a pro discount, and a simple way to ask for something from one.
 
-1. The owner confirms each brand's usual discount by hand. Only then is it listed.
+1. The owner ticks the brands they can buy, with the discount where they know it. Only then are they listed.
 2. Someone they invite browses the brands, finds a product on the brand's own site, and sends a request.
 3. The owner checks the real price, the stock and their membership's rules, and quotes it.
 4. Yes means payment, arranged directly between the two of them, then ordered, shipped, completed.
@@ -34,7 +34,9 @@ npm run build && npm run e2e                  # both people, a whole request, in
 
 ## The rules that matter
 
-**A brand is listed only when the owner has confirmed it** (`src/lib/brands.ts`): it has a discount they checked in their own account, it isn't hidden, and it isn't bought through a program that forbids buying for others or whose rules nobody has read yet. Being in a pro program's public list is never enough.
+**A brand is listed only when the owner has confirmed it** (`src/lib/brands.ts`): they checked in their own account that they can buy it, it isn't hidden, and it isn't bought through a program that forbids buying for others or whose rules nobody has read yet. Being in a pro program's public list is never enough.
+
+**A discount is shown only if the owner typed it.** Without one the brand reads "Price on request". A number heard elsewhere goes in the brand's private notes, never in its discount.
 
 **A quote needs two checks, every time** (`src/lib/requests.ts`): it's in stock in that size and color, and the program allows this purchase for this person. The server refuses a quote without both, and refuses programs marked "only for my own use" outright. A new price has to be agreed to again. Once paid, the price is fixed.
 
@@ -52,7 +54,7 @@ Automatic email is optional. Set `RESEND_API_KEY` and `EMAIL_FROM` and both peop
 
 Every page and action checks who is asking on the server. Program names, how something is bought and private notes never reach the person asking. The site is not indexed. Logos need a sign-in.
 
-Logos come from each brand's own home page: one tap at Brands, Logos looks for every missing one. Only a page that names the brand is trusted, and any logo that's wrong can go back to the name with a tap.
+Logos come from each brand's own home page: the daily job and the Brands page look for missing ones on their own, and ask again after a month. Only a page that names the brand is trusted, and any logo that's wrong can go back to the name with a tap.
 
 **Do not commit real discount rates, member pricing or brand lists.** They live in the database.
 
@@ -77,7 +79,7 @@ Vercel builds `main`. A production build runs the migrations once the build has 
 | `DATABASE_URL` | Postgres, pooled |
 | `DIRECT_URL` | Postgres, direct. Falls back to `DATABASE_URL_UNPOOLED` |
 | `APP_URL` | Public address, used in links |
-| `CRON_SECRET` | Lets Vercel's daily job clear expired sessions and links |
+| `CRON_SECRET` | Lets Vercel's daily job clear expired sessions and links, and find missing logos |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Optional: automatic email, through a key limited to **sending** |
 
 See [DESIGN.md](DESIGN.md) for the look and [docs/PHOTOS.md](docs/PHOTOS.md) for photo credits.

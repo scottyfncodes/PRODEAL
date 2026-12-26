@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { OWNER_NEXT } from "@/lib/gear-status";
 import { optionsText } from "@/lib/message";
 import { NEEDS_OWNER } from "@/lib/requests";
-import { ago, plural } from "@/lib/text";
+import { ago } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Requests" };
 
@@ -27,20 +27,16 @@ export default async function Requests({ searchParams }: PageProps<"/admin">) {
   await requireAdmin();
   const all = (await searchParams).all === "1";
   const include = { user: { select: { name: true } } };
-  const [needs, waiting, past, live, unread, people, contact, logos] = await Promise.all([
+  const [needs, waiting, past, live, people, contact] = await Promise.all([
     db.gearRequest.findMany({ where: { status: { in: NEEDS_OWNER } }, orderBy: { updatedAt: "asc" }, include }),
     db.gearRequest.findMany({ where: { status: { in: ["QUOTED", "ORDERED", "SHIPPED"] } }, orderBy: { updatedAt: "desc" }, include }),
     db.gearRequest.findMany({ where: { status: { in: ["COMPLETED", "DECLINED"] } }, orderBy: { updatedAt: "desc" }, include, take: all ? 500 : 11 }),
     db.brand.count({ where: listed }),
-    db.program.count({ where: { policy: "UNREVIEWED", brands: { some: {} } } }),
     db.user.count({ where: { role: "CUSTOMER", disabledAt: null } }),
     db.setting.count({ where: { key: "ownerPhone", value: { not: "" } } }),
-    db.brand.count({ where: { logoUrl: { not: null } } }),
   ]);
   const setup = [
-    unread > 0 && { href: "/admin/programs", what: "Say which programs let you buy for family", why: `${plural(unread, "program")} to answer. Their brands stay out of the directory until you do.`, go: "Answer" },
-    live === 0 && { href: "/admin/brands", what: "Confirm your brands", why: "Only brands you’ve checked yourself are shown.", go: "Confirm" },
-    logos === 0 && { href: "/admin/brands/logos", what: "Find the logos", why: "One tap looks for them all, each on its brand’s own site.", go: "Find" },
+    live === 0 && { href: "/admin/brands", what: "Choose your brands", why: "Tick the ones you can buy for family. Nobody sees a brand until you do.", go: "Confirm" },
     people === 0 && { href: "/admin/people", what: "Invite someone", why: "They get a private link to choose a password.", go: "Invite" },
     contact === 0 && { href: "/admin/settings", what: "Add your phone number", why: "So their texts about a request come straight to you.", go: "Add" },
   ].filter((x) => x !== false);

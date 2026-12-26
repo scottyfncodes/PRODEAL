@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { favoriteIds, listedBrands } from "@/lib/brands";
 import { CATEGORIES } from "@/lib/categories";
 import { db } from "@/lib/db";
-import { dealText } from "@/lib/pricing";
+import { offText } from "@/lib/pricing";
 
 export default async function Home() {
   const me = await requireUser();
@@ -28,7 +28,7 @@ export default async function Home() {
         {brands.length > 0 ? (
           <Suspense>
             <Directory
-              brands={brands.map((b) => ({ id: b.id, slug: b.slug, name: b.name, logoUrl: b.logoUrl, deal: dealText(b), categories: CATEGORIES.map((c) => c.slug).filter((s) => b.categories.includes(s)), favorite: favorites.has(b.id) }))}
+              brands={brands.map((b) => ({ id: b.id, slug: b.slug, name: b.name, logoUrl: b.logoUrl, deal: b.minBps === null ? "On request" : offText(b), categories: CATEGORIES.map((c) => c.slug).filter((s) => b.categories.includes(s)), favorite: favorites.has(b.id) }))}
               categories={CATEGORIES.filter((c) => brands.some((b) => b.categories.includes(c.slug))).map(({ slug, name }) => ({ slug, name }))}
             />
           </Suspense>

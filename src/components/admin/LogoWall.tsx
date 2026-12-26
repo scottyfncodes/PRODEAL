@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { findLogos, nameInstead, type LogoResult } from "@/app/actions/admin";
+import { findLogos, nameInstead } from "@/app/actions/admin";
+import type { LogoResult } from "@/lib/logos";
 import { Logo } from "../Logo";
 
 /** `url` is null until one is found, and empty when the owner prefers the name. */
