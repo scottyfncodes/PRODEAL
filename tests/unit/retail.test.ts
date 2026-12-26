@@ -145,6 +145,20 @@ describe("any other brand's listing", () => {
     expect(listed("ZEISS", "ZEISS Batis 18mm Lens for Sony E", ["ZEISS"], "cameras-optics", "camera-optic-accessories", "camera-lenses")).toBe(false);
     expect(listed("ZEISS", "ZEISS Conquest HD 10x42", ["ZEISS"], "cameras-optics", "optics", "binoculars")).toBe(true);
   });
+  it("takes JBL to be the speakers, and only what its own store sells", () => {
+    const jbl = (title: string, path: string[], offers: object[], color = "") => readRetail({
+      id: "abc123", title, brands: [{ name: "JBL" }], images: [], category: { path: path.map((slug) => ({ slug })), slug: path.at(-1) }, variants: { options: [], selected: color ? [{ name: "Color", label: color }] : [] }, offers,
+    }, { name: "JBL" });
+    const speakers = ["electronics", "audio", "audio-components", "speakers"], own = at("jbl.com", 99.95, 149.95);
+    expect(jbl("Flip 7 Black", speakers, [own], "Black")).toMatchObject({ name: "Flip 7", colors: ["Black"], regularCents: 14995 });
+    expect(jbl("JBL Tour One M3", ["electronics", "audio", "audio-components", "headphones-headsets"], [own])).not.toBeNull();
+    // A ten-pack from a camera shop, a cinema speaker, a part, and the other JBL's speargun.
+    expect(jbl("JBL Flip 7 Portable Waterproof Bluetooth Speaker", speakers, [at("bhphotovideo.com", 899.5, 999.5)])).toBeNull();
+    expect(jbl("JBL Flip 7", speakers, [at("jbl.com", 99.95, null, { condition: "refurbished" }), at("bestbuy.com", 119.95)])).toBeNull();
+    for (const path of [[...speakers, "subwoofers"], [...speakers, "outdoor-speakers"], ["electronics", "audio", "audio-accessories", "speaker-accessories"], ["sporting-goods", "fishing"]]) expect(jbl("JBL Something 5", path, [own])).toBeNull();
+    expect(firstSearches({ name: "JBL" })).toContain("JBL xtreme speaker");
+    expect(firstSearches({ name: "JBL" })).not.toContain("JBL kayak paddle");
+  });
   it("believes only the brand's own store and known outdoor shops", () => {
     expect(prices(at("some-reseller.shop", 200))).toBeNull();
     expect(prices(at("rei.com", 200, null, { condition: "used" }))).toBeNull();
