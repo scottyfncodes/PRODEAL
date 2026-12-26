@@ -1,0 +1,40 @@
+{
+  "name": "prodeal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PRODEAL by HaveAnApp: a private outdoor gear shop with an audience of one.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "postinstall": "prisma generate",
+    "build": "bash scripts/build.sh",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:db": "vitest run tests/db",
+    "e2e": "node scripts/e2e.mjs",
+    "db:migrate": "prisma migrate deploy",
+    "sample:load": "tsx --env-file-if-exists=.env scripts/sample-catalog.mts",
+    "admin:invite": "tsx --env-file-if-exists=.env scripts/admin-invite.mts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "next": "^16.5.3",
+    "prisma": "^6.19.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
