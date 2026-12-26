@@ -27,7 +27,7 @@ export async function BrandForm({ brand: b }: { brand?: Editing }) {
         <p className="muted small">Each program keeps its own terms for this brand. The shop uses the best one that applies.</p>
         <div>
           {sources.map((s) => {
-            const o = b?.offers.find((x) => x.sourceId === s.id);
+            const o = b?.offers.find((x) => x.sourceId === s.id && x.active);
             return (
               <details className="fold" key={s.id}>
                 <summary>{s.name}<small>{o ? (o.minBps ? `${percent(o.minBps)}${o.maxBps ? ` to ${percent(o.maxBps)}` : ""} off` : s.defaultBps ? `Usual ${percent(s.defaultBps)} off` : "Listed, rate not known") : "Not listed"}</small></summary>

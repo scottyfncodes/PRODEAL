@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
+import { onSale } from "./catalog";
 import { PROVIDERS } from "./connections";
 import { db } from "./db";
 import { CHECK_DAYS } from "./pricing";
@@ -25,34 +26,38 @@ export async function dueByProgram(now = new Date()): Promise<{ id: string; slug
   return known.filter((s) => s._count.productOffers > 0).map((s) => ({ id: s.id, slug: s.slug, name: s.name, items: s._count.productOffers }));
 }
 
-export async function connections(now = new Date()) {
-  const [rows, due, live] = await Promise.all([
-    db.discountSource.findMany({
-      where: { slug: { in: PROVIDERS.map((p) => p.slug) } },
-      include: { _count: { select: { brandOffers: { where: { active: true } }, productOffers: { where: { excluded: false, product: { status: { not: "ARCHIVED" } } } } } } },
-    }),
-    dueByProgram(now),
-    db.product.aggregate({ where: LIVE, _count: true, _max: { retailAt: true } }),
-  ]);
-  return PROVIDERS.map((provider) => {
-    const source = rows.find((s) => s.slug === provider.slug) ?? null;
-    return {
-      provider, source, brands: source?._count.brandOffers ?? 0, items: provider.live ? live._count : source?._count.productOffers ?? 0,
-      /** The last time anything from it was brought in or looked at. */
-      checkedAt: provider.live ? live._max.retailAt : source?.refreshedAt ?? null,
-      due: due.find((d) => d.slug === provider.slug)?.items ?? 0,
-    };
+const shelved = { AND: [LIVE, onSale] } satisfies Prisma.ProductWhereInput;
+
+/** One program's brands with what each brought in, and how they stand at other programs. */
+export async function programBrands(sourceId: string) {
+  const rows = await db.brand.findMany({
+    where: { isSample: false, offers: { some: { sourceId } } }, orderBy: { name: "asc" },
+    select: { id: true, name: true, catalogAt: true, catalogSkipped: true, offers: { where: { sourceId }, select: { minBps: true, active: true } }, _count: { select: { products: { where: { ...LIVE, status: "ACTIVE" } } } } },
   });
+  return rows.map(({ offers: [offer], _count, ...b }) => ({ ...b, bps: offer.minBps, on: offer.active, items: _count.products }));
+}
+
+export async function connections(now = new Date()) {
+  const [rows, due] = await Promise.all([db.discountSource.findMany({ where: { slug: { in: PROVIDERS.map((p) => p.slug) } } }), dueByProgram(now)]);
+  return Promise.all(PROVIDERS.map(async (provider) => {
+    const source = rows.find((s) => s.slug === provider.slug) ?? null;
+    const theirs = { brand: { offers: { some: { sourceId: source?.id ?? "", active: true } } } };
+    const [brands, items, looked, waiting] = source ? await Promise.all([
+      db.brandOffer.count({ where: { sourceId: source.id, active: true } }),
+      db.product.count({ where: { AND: [shelved, theirs] } }),
+      db.brand.aggregate({ where: theirs.brand, _max: { catalogAt: true } }),
+      db.brand.count({ where: { ...theirs.brand, hidden: false, isSample: false, catalogAt: null } }),
+    ]) : [0, 0, null, 0];
+    return { provider, source, brands, items, waiting, checkedAt: looked?._max.catalogAt ?? null, due: due.find((d) => d.slug === provider.slug)?.items ?? 0 };
+  }));
 }
 
 /** Where the live items stand, for their own page. */
-export async function liveDetail() {
-  const [inStock, soldOut, oldest] = await Promise.all([
-    db.product.count({ where: { ...LIVE, availability: "AVAILABLE" } }),
-    db.product.count({ where: { ...LIVE, availability: "UNAVAILABLE" } }),
-    db.product.aggregate({ where: LIVE, _min: { retailAt: true } }),
-  ]);
-  return { inStock, soldOut, oldest: oldest._min.retailAt };
+export async function liveDetail(sourceId: string) {
+  const theirs = { brand: { offers: { some: { sourceId, active: true } } } };
+  const count = (availability: "AVAILABLE" | "UNAVAILABLE") => db.product.count({ where: { AND: [shelved, theirs, { availability }] } });
+  const [inStock, soldOut] = await Promise.all([count("AVAILABLE"), count("UNAVAILABLE")]);
+  return { inStock, soldOut };
 }
 
 /** One program's items, the ones that need another look first. */

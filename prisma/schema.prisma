@@ -113,20 +113,25 @@ model DiscountSource {
 }
 
 model Brand {
-  id         String       @id @default(cuid())
-  slug       String       @unique
+  id             String       @id @default(cuid())
+  slug           String       @unique
   /// Lowercased, punctuation-free name: how the same brand from two sources is recognised.
-  matchKey   String       @unique
-  name       String
-  blurb      String?
-  websiteUrl String?
-  featured   Boolean      @default(false)
-  hidden     Boolean      @default(false)
-  isSample   Boolean      @default(false)
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
-  offers     BrandOffer[]
-  products   Product[]
+  matchKey       String       @unique
+  name           String
+  blurb          String?
+  websiteUrl     String?
+  featured       Boolean      @default(false)
+  hidden         Boolean      @default(false)
+  isSample       Boolean      @default(false)
+  /// When public stores were last searched for everything it makes, and when that was last started.
+  catalogAt      DateTime?
+  catalogTriedAt DateTime?
+  /// Listings that search found and left out: no clear regular price, size or photo.
+  catalogSkipped Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  offers         BrandOffer[]
+  products       Product[]
 }
 
 /// One source's discount on one brand. Overlapping sources each keep their own row.
@@ -185,48 +190,50 @@ enum Availability {
 }
 
 model Product {
-  id             String              @id @default(cuid())
-  slug           String              @unique
-  brandId        String
-  brand          Brand               @relation(fields: [brandId], references: [id], onDelete: Restrict)
-  name           String
-  description    String              @default("")
+  id              String              @id @default(cuid())
+  slug            String              @unique
+  brandId         String
+  brand           Brand               @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  name            String
+  description     String              @default("")
   /// [{ label, value }]
-  specs          Json                @default("[]")
-  msrpCents      Int
-  status         ProductStatus       @default(DRAFT)
-  availability   Availability        @default(UNKNOWN)
-  isSample       Boolean             @default(false)
-  featured       Boolean             @default(false)
-  sourceUrl      String?
+  specs           Json                @default("[]")
+  msrpCents       Int
+  status          ProductStatus       @default(DRAFT)
+  availability    Availability        @default(UNKNOWN)
+  isSample        Boolean             @default(false)
+  featured        Boolean             @default(false)
+  sourceUrl       String?
   /// The importing catalog's own id, so a re-import updates instead of duplicating.
-  externalId     String?             @unique
+  externalId      String?             @unique
   /// A price set by hand. Beats every source until it is cleared or expires.
-  overrideCents  Int?
-  overrideNote   String?
-  overrideUntil  DateTime?
+  overrideCents   Int?
+  overrideNote    String?
+  overrideUntil   DateTime?
   /// Lowercased name, brand and categories for search.
-  searchText     String              @default("")
-  lastVerifiedAt DateTime?
-  /// Its public listings at The North Face, when it's kept current from there. Empty for everything else.
-  retailIds      String[]            @default([])
-  /// What the store charges anyone today, while it is less than msrpCents.
+  searchText      String              @default("")
+  lastVerifiedAt  DateTime?
+  /// Its public listings, when it's kept current from them. Empty for everything entered by hand.
+  retailIds       String[]            @default([])
+  /// The store its public price and stock were last seen at, as a domain.
+  retailStore     String?
+  /// What that store charges anyone today, while it is less than msrpCents.
   retailSaleCents Int?
-  retailAt       DateTime?
+  retailAt        DateTime?
   /// When a lookup was last started, so visitors don't all ask at once.
-  retailTriedAt  DateTime?
-  publishedAt    DateTime?
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  images         ProductImage[]
-  variants       Variant[]
-  categories     ProductCategory[]
-  offers         ProductOffer[]
-  collections    CollectionProduct[]
-  cartItems      CartItem[]
-  wishlist       WishlistItem[]
-  orderItems     OrderItem[]
-  requests       ItemRequest[]
+  retailTriedAt   DateTime?
+  publishedAt     DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  images          ProductImage[]
+  variants        Variant[]
+  categories      ProductCategory[]
+  offers          ProductOffer[]
+  collections     CollectionProduct[]
+  cartItems       CartItem[]
+  wishlist        WishlistItem[]
+  orderItems      OrderItem[]
+  requests        ItemRequest[]
 
   @@index([status, publishedAt])
   @@index([brandId])

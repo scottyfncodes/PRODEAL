@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { quote, type PriceState, type Quote } from "./pricing";
+import { ownStore } from "./retail";
 import { photoOf } from "./text";
 
 /**
@@ -34,6 +35,7 @@ export function priceOf(p: Priceable, now = new Date()): Quote {
       categorySlugs: p.categories.map((c) => c.category.slug),
       overrideCents: p.overrideCents,
       overrideUntil: p.overrideUntil,
+      fromStores: p.retailIds.length > 0,
       brandOffers: p.brand.offers,
       productOffers: p.offers,
     },
@@ -79,11 +81,21 @@ const toCard = (p: CardRow, q: Quote): Card => ({
   isSample: p.isSample,
 });
 
-export const onSale = { status: "ACTIVE", brand: { hidden: false } } satisfies Prisma.ProductWhereInput;
+/** Brands at least one program in use carries. */
+export const carried = { offers: { some: { active: true, source: { active: true } } } } satisfies Prisma.BrandWhereInput;
+
+/** What's on the shelves. Items kept from public stores leave when no program carries their brand any more. */
+export const onSale = { status: "ACTIVE", brand: { hidden: false }, OR: [{ retailIds: { isEmpty: true } }, { brand: carried }] } satisfies Prisma.ProductWhereInput;
 
 export async function cards(where: Prisma.ProductWhereInput, take?: number, orderBy: Prisma.ProductOrderByWithRelationInput[] = [{ publishedAt: "desc" }]): Promise<Card[]> {
   const rows = await db.product.findMany({ where: { AND: [onSale, where] }, include: cardInclude, orderBy, take });
   return rows.map((p) => toCard(p, priceOf(p)));
+}
+
+/** The newest item from each of the brands with something new, so one brand's arrival isn't the whole shelf. */
+export async function justIn(take: number, where: Prisma.ProductWhereInput = {}): Promise<Card[]> {
+  const newest = await db.product.findMany({ where: { AND: [onSale, { availability: { not: "UNAVAILABLE" } }, where] }, distinct: ["brandId"], orderBy: [{ publishedAt: "desc" }, { msrpCents: "desc" }], select: { id: true }, take });
+  return cards({ id: { in: newest.map((p) => p.id) } });
 }
 
 // ------------------------------------------------------------------ shop
@@ -102,7 +114,7 @@ export function colorFamily(label: string): string {
   return hits.sort((a, b) => b.at - a.at)[0]?.name ?? "Other";
 }
 
-export const SORTS = { new: "Newest", savings: "Biggest savings", low: "Price, low to high", high: "Price, high to low", name: "Name" } as const;
+export const SORTS = { top: "Featured", new: "Newest", savings: "Biggest savings", low: "Price, low to high", high: "Price, high to low", name: "Name" } as const;
 export type Sort = keyof typeof SORTS;
 export const PRICE_BANDS = [
   { id: "u50", label: "Under $50", min: 0, max: 5000 },
@@ -144,7 +156,7 @@ export function readShopQuery(params: Params): ShopQuery {
     price: PRICE_BANDS.some((b) => b.id === one("price")) ? one("price") : "",
     savings: (SAVINGS_BANDS as readonly number[]).includes(savings) ? savings : 0,
     confirmed: one("confirmed") === "1",
-    sort: sort in SORTS ? (sort as Sort) : "new",
+    sort: sort in SORTS ? (sort as Sort) : "top",
     page: Math.min(500, Math.max(1, Math.trunc(Number(one("page"))) || 1)),
   };
 }
@@ -159,6 +171,9 @@ export interface ShopResult {
   pages: number;
   facets: { activity: Facet[]; type: Facet[]; brand: Facet[]; size: Facet[]; color: Facet[]; fits: boolean };
 }
+
+/** Skis, ropes and boots come in hundreds of sizes between them. The ones most things come in are offered, and any already chosen. */
+const common = (sizes: Facet[], chosen: string[]) => { const top = new Set([...sizes].sort((a, b) => b.count - a.count).slice(0, 40).map((f) => f.value)); return sizes.filter((f) => top.has(f.value) || chosen.includes(f.value)); };
 
 const SIZE_ORDER = ["3XS", "XXS", "XS", "S", "S/M", "M", "M/L", "L", "L/XL", "XL", "XXL", "2XL", "3XL", "4XL", "5XL", "1X", "2X", "3X", "4X"];
 const LENGTHS = ["Short", "Regular", "", "Tall", "Long"];
@@ -180,18 +195,24 @@ export async function shop(query: ShopQuery): Promise<ShopResult> {
   const picked = (kind: "ACTIVITY" | "TYPE") => chosen.filter((c) => c.kind === kind).map((c) => c.slug);
   const activities = picked("ACTIVITY"), types = picked("TYPE");
   const words = query.q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
-  const rows = await db.product.findMany({
-    where: { AND: [onSale, ...words.map((w) => ({ searchText: { contains: w } }))] },
-    include: cardInclude,
-    orderBy: [{ publishedAt: "desc" }, { name: "asc" }],
-  });
+  // Thousands of items are narrowed on the few facts the filters need. Only the page being shown is read in full.
+  const where = { AND: [onSale, ...words.map((w) => ({ searchText: { contains: w } }))] } satisfies Prisma.ProductWhereInput;
+  const [rows, makers, tagged, stocked] = await Promise.all([
+    db.product.findMany({ where, select: { id: true, name: true, brandId: true, msrpCents: true, overrideCents: true, overrideUntil: true, availability: true, retailIds: true, offers: { include: { source: true } } }, orderBy: [{ publishedAt: "desc" }, { name: "asc" }] }),
+    db.brand.findMany({ where: { hidden: false, products: { some: { status: "ACTIVE" } } }, select: { id: true, name: true, slug: true, offers: { include: { source: true } } } }),
+    db.category.findMany({ select: { slug: true, name: true, kind: true, products: { where: { product: where }, select: { productId: true } } } }),
+    db.$queryRaw<{ id: string; sizes: string[] | null; colors: string[] | null }[]>`SELECT v."productId" AS id, array_agg(DISTINCT v.size) FILTER (WHERE v.size <> '') AS sizes, array_agg(DISTINCT v.color) FILTER (WHERE v.color <> '') AS colors
+      FROM "Variant" v JOIN "Product" p ON p.id = v."productId" WHERE p.status = 'ACTIVE' AND v.availability <> 'UNAVAILABLE' GROUP BY 1`,
+  ]);
   const now = new Date();
-  const items = rows.map((p) => ({
-    card: toCard(p, priceOf(p, now)),
-    tags: p.categories.map((c) => c.category),
-    sizes: new Set(p.variants.filter((v) => v.availability !== "UNAVAILABLE" && v.size).map((v) => v.size)),
-    colors: new Set(p.variants.filter((v) => v.availability !== "UNAVAILABLE" && v.color).map((v) => colorFamily(v.color))),
-  }));
+  const brands = new Map(makers.map((b) => [b.id, b])), choices = new Map(stocked.map((v) => [v.id, v])), shelves = new Map<string, { slug: string; name: string; kind: "ACTIVITY" | "TYPE" }[]>();
+  for (const { products, ...c } of tagged) for (const { productId } of products) { const on = shelves.get(productId); if (on) on.push(c); else shelves.set(productId, [c]); }
+  const items = rows.flatMap((p) => {
+    const brand = brands.get(p.brandId), tags = shelves.get(p.id) ?? [], can = choices.get(p.id);
+    if (!brand) return [];
+    const price = publicPrice(quote({ msrpCents: p.msrpCents, categorySlugs: tags.map((t) => t.slug), overrideCents: p.overrideCents, overrideUntil: p.overrideUntil, fromStores: p.retailIds.length > 0, brandOffers: brand.offers, productOffers: p.offers }, now));
+    return [{ card: { id: p.id, name: p.name, brand, price, available: p.availability !== "UNAVAILABLE" }, tags, sizes: new Set(can?.sizes ?? []), colors: new Set((can?.colors ?? []).map(colorFamily)) }];
+  });
   type Item = (typeof items)[number];
 
   const band = PRICE_BANDS.find((b) => b.id === query.price);
@@ -230,22 +251,32 @@ export async function shop(query: ShopQuery): Promise<ShopResult> {
   const byLabel = (a: Facet, b: Facet) => a.label.localeCompare(b.label);
 
   const matching = items.filter((i) => passes(i)).map((i) => i.card);
-  const paid = (c: Card) => c.price.cents ?? c.price.msrpCents;
+  type Lean = Item["card"];
+  if (query.sort === "top") {
+    // One from each brand, then another round, so a page is never one maker's: the makers with the most here first, and real gear before the small parts.
+    // What can't be bought or has no price of its own waits its turn.
+    const mine = new Map<string, Lean[]>(), place = new Map<string, number>();
+    for (const c of matching) { const list = mine.get(c.brand.id); if (list) list.push(c); else mine.set(c.brand.id, [c]); }
+    for (const list of mine.values()) [...list.filter((c) => c.price.msrpCents >= 7500), ...list.filter((c) => c.price.msrpCents < 7500)].forEach((c, i) => place.set(c.id, i + (c.price.msrpCents < 7500 ? 2 : 0) + (c.available ? 0 : 5000) + (c.price.cents === null ? 4 : 0)));
+    matching.sort((a, b) => place.get(a.id)! - place.get(b.id)! || mine.get(b.brand.id)!.length - mine.get(a.brand.id)!.length || (a.name < b.name ? -1 : 1));
+  }
+  const paid = (c: Lean) => c.price.cents ?? c.price.msrpCents;
   if (query.sort === "savings") matching.sort((a, b) => b.price.savingsBps - a.price.savingsBps);
   if (query.sort === "low") matching.sort((a, b) => paid(a) - paid(b));
   if (query.sort === "high") matching.sort((a, b) => paid(b) - paid(a));
   if (query.sort === "name") matching.sort((a, b) => a.name.localeCompare(b.name));
 
-  const start = (query.page - 1) * PAGE_SIZE;
+  const start = (query.page - 1) * PAGE_SIZE, ids = matching.slice(start, start + PAGE_SIZE).map((c) => c.id);
+  const page = new Map((await cards({ id: { in: ids } })).map((c) => [c.id, c]));
   return {
-    cards: matching.slice(start, start + PAGE_SIZE),
+    cards: ids.flatMap((id) => page.get(id) ?? []),
     total: matching.length,
     pages: Math.max(1, Math.ceil(matching.length / PAGE_SIZE)),
     facets: {
       activity: tally("activity", (i) => i.tags.filter((t) => t.kind === "ACTIVITY").map((t) => [t.slug, t.name])).sort(byLabel),
       type: tally("type", (i) => i.tags.filter((t) => t.kind === "TYPE").map((t) => [t.slug, t.name])).sort(byLabel),
       brand: tally("brand", (i) => [[i.card.brand.slug, i.card.brand.name]]).sort(byLabel),
-      size: tally("size", (i) => [...i.sizes].map((s) => [s, s])).sort((a, b) => compareSizes(a.label, b.label)),
+      size: common(tally("size", (i) => [...i.sizes].map((s) => [s, s])), query.size).sort((a, b) => compareSizes(a.label, b.label)),
       color: tally("color", (i) => [...i.colors].map((c) => [c, c])).sort(byLabel),
       fits: items.some((i) => fitOf(i.card.name) === "men") && items.some((i) => fitOf(i.card.name) === "women"),
     },
@@ -262,8 +293,14 @@ export interface ProductView extends Card {
   categories: { slug: string; name: string }[];
   availability: "UNKNOWN" | "AVAILABLE" | "UNAVAILABLE";
   verifiedAt: Date | null;
-  /** For an item kept current from the brand's own store: when it was last looked at, and today's price there if it's on sale. */
-  live: { at: Date; saleCents: number | null } | null;
+  /** For an item kept current from public stores: where and when it was last looked at, and today's price there if it's on sale. */
+  live: { at: Date; saleCents: number | null; store: string; own: boolean } | null;
+}
+
+/** The maker's own store goes by its name. Any other by its address. */
+function storeName(brand: string, domain: string | null): { store: string; own: boolean } {
+  const own = !domain || ownStore(brand, domain);
+  return { store: own ? brand : domain, own };
 }
 
 export async function productView(slug: string): Promise<ProductView | null> {
@@ -281,7 +318,7 @@ export async function productView(slug: string): Promise<ProductView | null> {
     categories: p.categories.map((c) => ({ slug: c.category.slug, name: c.category.name })),
     availability: p.availability,
     verifiedAt: p.lastVerifiedAt,
-    live: p.retailIds.length && p.retailAt ? { at: p.retailAt, saleCents: p.retailSaleCents } : null,
+    live: p.retailIds.length && p.retailAt ? { at: p.retailAt, saleCents: p.retailSaleCents, ...storeName(p.brand.name, p.retailStore) } : null,
   };
 }
 
@@ -295,15 +332,12 @@ export function readSpecs(json: Prisma.JsonValue): { label: string; value: strin
 
 /** Products that share the most categories with this one, its own brand breaking ties. */
 export async function related(product: ProductView, take = 6): Promise<Card[]> {
-  const slugs = product.categories.map((c) => c.slug);
-  const rows = await db.product.findMany({
-    where: { AND: [onSale, { id: { not: product.id } }, { OR: [{ brand: { slug: product.brand.slug } }, { categories: { some: { category: { slug: { in: slugs } } } } }] }] },
-    include: cardInclude,
-    orderBy: { publishedAt: "desc" },
-    take: 60,
-  });
-  const score = (p: CardRow) => p.categories.filter((c) => slugs.includes(c.category.slug)).length * 2 + (p.brand.slug === product.brand.slug ? 1 : 0);
-  return rows.sort((a, b) => score(b) - score(a)).slice(0, take).map((p) => toCard(p, priceOf(p)));
+  const fit = fitOf(product.name), doing = await db.category.findMany({ where: { kind: "ACTIVITY", slug: { in: product.categories.map((c) => c.slug) } }, select: { id: true } });
+  const suits = { id: { not: product.id }, ...(fit && { NOT: { name: { startsWith: fit === "men" ? "Women" : "Men" } } }) } satisfies Prisma.ProductWhereInput;
+  const same = doing.length ? { categories: { some: { categoryId: { in: doing.map((c) => c.id) } } } } : {};
+  const [own, others] = await Promise.all([cards({ ...suits, brand: { slug: product.brand.slug }, availability: { not: "UNAVAILABLE" } }, take), justIn(take, { ...suits, ...same, brand: { slug: { not: product.brand.slug } } })]);
+  const few = own.slice(0, Math.max(2, take - others.length));
+  return [...few, ...others].slice(0, take);
 }
 
 // --------------------------------------------------------------- brands
@@ -358,7 +392,8 @@ export async function cartOf(userId: string) {
     // The bag, and the order made from it, show the color that was picked.
     const card = { ...toCard(r.product, priceOf(r.product)), image: photoOf(r.product.images, r.color) };
     const variant = r.product.variants.find((v) => v.size === r.size && v.color === r.color);
-    const gone = r.product.status !== "ACTIVE" || r.product.brand.hidden || !card.available || variant?.availability === "UNAVAILABLE";
+    const dropped = r.product.retailIds.length > 0 && !r.product.brand.offers.some((o) => o.active && o.source.active);
+    const gone = r.product.status !== "ACTIVE" || dropped || r.product.brand.hidden || !card.available || variant?.availability === "UNAVAILABLE";
     return { id: r.id, size: r.size, color: r.color, quantity: r.quantity, card, gone };
   });
 }

@@ -3,7 +3,8 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { connections } from "@/lib/connection-status";
-import { ago, day, plural } from "@/lib/text";
+import { percent } from "@/lib/money";
+import { ago, plural } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Connections" };
 
@@ -13,20 +14,21 @@ export default async function Connections() {
   return (
     <>
       <h1>Connections</h1>
-      <p className="muted list-note">The North Face updates by itself from its public store. Your three memberships have no link for members, so you paste pages from your own account, and PRODEAL keeps track of what to check again.</p>
+      <p className="muted list-note">What your programs carry is kept current from public stores. Your prices are estimates from each program&rsquo;s discount until you confirm them.</p>
       <ul className="rows" role="list">
-        {all.map(({ provider: p, source: s, brands, items, due, checkedAt }) => (
+        {all.map(({ provider: p, source: s, brands, items, waiting, due, checkedAt }) => (
           <li key={p.slug}><Link className="row split-row" href={`/admin/connections/${p.slug}`}>
             <span>
               <strong>{s?.name ?? p.name}</strong>{s && !s.active && <span className="muted"> (off)</span>}<br />
-              <span className="muted small">{!s ? "Not set up yet" : p.live ? `${plural(items, "item")}. ${checkedAt ? `Checked ${ago(checkedAt)}` : "Not checked yet"}` : `${plural(brands, "brand")}, ${plural(items, "item")}. ${checkedAt ? `Updated ${day(checkedAt)}` : "Nothing brought in yet"}`}</span>
+              <span className="muted small">{!s ? "Not set up yet" : `${p.kind === "BRAND" ? "" : `${plural(brands, "brand")}, `}${plural(items, "item")}. ${checkedAt ? `Checked ${ago(checkedAt)}` : "Not checked yet"}`}</span>
+              {waiting > 0 && checkedAt && <><br /><span className="muted small">{plural(waiting, "brand")} still to look up</span></>}
               {due > 0 && <><br /><span className="small gone">{due} to check again</span></>}
             </span>
-            <span className="end muted small">{!s ? "Set up" : p.live ? "Live" : "By hand"}</span>
+            <span className="end muted small">{!s ? "Set up" : s.defaultBps ? `${percent(s.defaultBps)} off` : "Discount not known"}</span>
           </Link></li>
         ))}
       </ul>
-      <section className="block"><h2>Add from your phone</h2>
+      <section className="block"><h2>Send an exact price from your phone</h2>
         <p>Find an item in your own account, tap Share, then PRODEAL. New items open ready to fill in. Ones on file open at their price.</p>
         <div><details className="fold"><summary>Set it up on iPhone</summary><div>
           <ol className="steps">

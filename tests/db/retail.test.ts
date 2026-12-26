@@ -27,13 +27,13 @@ const names = async () => (await db.product.findMany({ where: { retailIds: { isE
 const jacket = "the-north-face-mens-test-ridge-down-jacket";
 
 it("stocks the shop from the store, at half of the regular price, as an estimate", async () => {
-  expect(await syncRetail()).toEqual({ checked: 0, added: 3, failed: 0 });
+  expect(await syncRetail()).toEqual({ checked: 0, added: 3, failed: 0, left: 0 });
   // Left out: a sale with no regular price, a duffel of no stated size, kids' things, another shop's offer.
   expect(await names()).toEqual(["Men's Test Ridge Down Jacket", "Test Base Camp Duffel, M", "Women's Test Trail Shoes"]);
   const p = await productView(jacket);
   expect(p).toMatchObject({ price: { cents: 15000, msrpCents: 30000, state: "ESTIMATED" }, live: { saleCents: 24000 }, availability: "AVAILABLE" });
   expect(p!.images).toHaveLength(2);
-  expect((await db.discountSource.findUniqueOrThrow({ where: { slug: "the-north-face" } })).refreshedAt).not.toBeNull();
+  expect((await db.brand.findUniqueOrThrow({ where: { slug: "the-north-face" } })).catalogAt).not.toBeNull();
   expect(await syncRetail()).toMatchObject({ added: 0, checked: 0 });
 });
 
@@ -57,15 +57,15 @@ it("shows what's gone from the store as unavailable, and never deletes it", asyn
 it("keeps the last look when the service is down, and doesn't hammer it", async () => {
   await syncRetail(); await aged(5);
   down = true; calls = [];
-  expect(await freshen({})).toEqual({ checked: 3, failed: 1 });
+  expect(await freshen({})).toEqual({ checked: 0, failed: 1 });
   expect(await freshen({})).toEqual({ checked: 0, failed: 0 });
   expect(calls).toHaveLength(1);
   const p = await productView(jacket);
   expect(p).toMatchObject({ availability: "AVAILABLE", price: { cents: 15000 } });
   expect(Date.now() - p!.live!.at.getTime()).toBeGreaterThan(4 * 36e5);
-  await db.discountSource.updateMany({ data: { refreshedAt: null } });
-  expect((await syncRetail()).failed).toBeGreaterThan(50);
-  expect((await db.discountSource.findUniqueOrThrow({ where: { slug: "the-north-face" } })).refreshedAt).toBeNull();
+  await db.brand.updateMany({ data: { catalogAt: null, catalogTriedAt: null } });
+  expect(await syncRetail()).toMatchObject({ added: 0, failed: 1 });
+  expect((await db.brand.findUniqueOrThrow({ where: { slug: "the-north-face" } })).catalogAt).toBeNull();
 });
 
 it("asks once when two people open the same item", async () => {
@@ -86,7 +86,7 @@ it("never takes over an item the owner entered, or brings back one they put away
 
 it("does nothing while the program is off", async () => {
   await db.discountSource.updateMany({ data: { active: false } });
-  expect(await syncRetail()).toEqual({ checked: 0, added: 0, failed: 0 });
+  expect(await syncRetail()).toEqual({ checked: 0, added: 0, failed: 0, left: 0 });
   expect(calls).toHaveLength(0);
 });
 

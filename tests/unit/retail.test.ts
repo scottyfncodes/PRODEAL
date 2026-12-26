@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { colorFamily, compareSizes } from "@/lib/catalog";
-import { categoriesFor, mergeRetail, readRetail, retailKey, retailName, SEARCHES, sizeLabel, storeOffer } from "@/lib/retail";
+import { anySize, categoriesFor, firstSearches, makerKey, mergeRetail, ownStore, readRetail, retailKey, retailName, SEARCHES, searchesFor, sizeLabel, storeOffer } from "@/lib/retail";
 import raw from "../retail-fixture.json";
 
 const one = (id: string, change: object = {}) => readRetail({ ...raw.find((r) => r.id === id)!, ...change });
@@ -80,7 +80,7 @@ it("gathers colors to filter by", () => {
 });
 
 it("knows one item by any of its titles", () => {
-  const names = ["The North Face Mens Cirque Down Jacket", "Men’s Cirque Down Jacket | The North Face", "The North Face® Cirque Down Jacket - Men's", "Cirque Men's Down Jacket"].map(retailName);
+  const names = ["The North Face Mens Cirque Down Jacket", "Men’s Cirque Down Jacket | The North Face", "The North Face® Cirque Down Jacket - Men's", "Cirque Men's Down Jacket"].map((t) => retailName(t));
   expect(new Set(names)).toEqual(new Set(["Men's Cirque Down Jacket"]));
   expect(retailKey("Men's GORE-TEX Dawn Jacket")).toBe(retailKey("Men's Dawn Gore-Tex Jacket"));
   expect(retailKey("Women's 1996 Nuptse Down Jacket")).toBe(retailKey("Women's 1996 Nuptse Jackets"));
@@ -105,4 +105,56 @@ it("shelves things by their names", () => {
 it("asks for nothing but gear", () => {
   expect(new Set(SEARCHES).size).toBe(SEARCHES.length);
   for (const s of SEARCHES) expect(s).toMatch(/^The North Face [\w' -]+ thenorthface\.com$/);
+});
+
+describe("any other brand's listing", () => {
+  const maker = { name: "Pine Ridge Gear" };
+  const at = (domain: string, price: number, was: number | null = null, o: object = {}) => offer({ domain, price: { price, compare_at_price: was, currency: "USD" }, ...o })[0];
+  const prices = (...offers: object[]) => { const o = storeOffer({ offers }, maker); return o && [o.regularCents, o.nowCents, o.store]; };
+
+  it("takes the regular price stores agree on, and the lowest one going today", () => {
+    expect(prices(at("rei.com", 200), at("backcountry.com", 150, 200))).toEqual([20000, 15000, "backcountry.com"]);
+    // A lone higher price isn't believed over two that agree.
+    expect(prices(at("scheels.com", 260), at("rei.com", 200), at("evo.com", 199.95))).toEqual([20000, 20000, "rei.com"]);
+    // With nobody agreeing, the maker's own word counts.
+    expect(prices(at("pineridge.com", 180), at("rei.com", 200))?.[0]).toBe(18000);
+  });
+  it("doesn't take an outlet's price for the regular one, or a guess", () => {
+    expect(prices(at("steepandcheap.com", 90))).toBeNull();
+    expect(prices(at("rei.com", 137.83))?.[0]).toBeNull();
+    expect(prices(at("rei.com", 100), at("evo.com", 190))?.[0]).toBeNull();
+  });
+  it("doesn't pass on a store's slips", () => {
+    // $44.95 lost its point, and a model year was read as a price.
+    expect(prices(at("campsaver.com", 28, 4495))).toEqual([null, 2800, "campsaver.com"]);
+    expect(prices(at("bhphotovideo.com", 13048))?.[0]).toBeNull();
+    expect(prices(at("bhphotovideo.com", 5000), at("rei.com", 5000))?.[0]).toBe(500000);
+    expect(retailName("Women's Pine Ridge Birdie Skis - - 2026", maker)).toBe("Women's Birdie Skis - 2026");
+  });
+  it("believes only the brand's own store and known outdoor shops", () => {
+    expect(prices(at("some-reseller.shop", 200))).toBeNull();
+    expect(prices(at("rei.com", 200, null, { condition: "used" }))).toBeNull();
+    for (const [name, domain] of [["Icebreaker", "us.icebreaker.com"], ["Black Diamond", "blackdiamondequipment.com"], ["Pine Ridge Gear", "www.pineridge.com"]]) expect(ownStore(name, domain)).toBe(true);
+    for (const [name, domain] of [["Arbor", "arborday.com"], ["Icebreaker", "icebreaker.evil.com"], ["Smith", "smithsonian.com"], ["CAMP USA", "campmor.com"], ["G3", "g3store.com"]]) expect(ownStore(name, domain)).toBe(false);
+  });
+  it("knows a brand however its name is written", () => {
+    expect(makerKey("Fjällräven")).toBe(makerKey("Fjallraven"));
+    expect(makerKey("Smith Optics")).toBe(makerKey("SMITH"));
+    expect(makerKey("Arbor")).not.toBe(makerKey("Arbor Day"));
+  });
+  it("reads sizes of every sort, and drops what isn't one", () => {
+    const right = { "175cm": "175 cm", "42.0": "42", "EU 37 (US 4)": "4", "MD One Size": "M", "32x30": "32x30" };
+    for (const [raw, label] of Object.entries(right)) expect(anySize(raw)).toBe(label);
+    for (const junk of ["Black", "Color:Red, Size:L"]) expect(anySize(junk)).toBeNull();
+  });
+  it("takes a color out of a shoe's name, and leaves what matters", () => {
+    const shoe = (title: string) => readRetail({ ...raw[0], title, brands: [{ name: maker.name }], category: { slug: "shoes", path: [] }, offers: [at("rei.com", 100)] }, maker)!;
+    expect(shoe("Pine Ridge Harper Slip On - Kiwi")).toMatchObject({ name: "Men's Harper Slip On", colors: ["Kiwi"] });
+    expect(shoe("Pine Ridge Harper Boot - Wide").name).toBe("Men's Harper Boot - Wide");
+  });
+  it("looks for each kind of thing a brand turns out to make", () => {
+    const found = [{ category: { title: "Tents", path: [{ slug: "camping-hiking" }] } }, { category: { title: "Hiking Boots", path: [{ slug: "shoes" }] } }, { category: { title: "Tents", path: [] } }, {}];
+    expect(searchesFor(maker, found)).toEqual(["Pine Ridge Gear tents", "Pine Ridge Gear men's hiking boots", "Pine Ridge Gear women's hiking boots"]);
+    expect(firstSearches(maker)[0]).toBe("Pine Ridge Gear");
+  });
 });

@@ -252,7 +252,7 @@ try {
 
   console.log("\nConnections");
   await owner.go("/admin/connections");
-  await owner.sees("so you paste pages from your own account", "it says which one is live and which aren't");
+  await owner.sees("What your programs carry is kept current", "it says where items and prices come from");
   await owner.shot("connections"); await owner.fits("connections");
 
   await o.getByRole("link", { name: /The North Face/ }).click();
@@ -281,7 +281,8 @@ try {
 
   await owner.go("/admin/connections/expertvoice");
   await o.getByRole("button", { name: "Set it up" }).click();
-  await o.getByRole("heading", { name: "Bring in a page" }).waitFor();
+  await owner.sees("No discount entered, so items show at retail", "it says when a discount isn't known");
+  await o.locator("summary", { hasText: "Paste a whole page" }).click();
   const copied = "Helmets\nOpen Peak\nGift Shell\nMSRP $400.00\nYour price $233.00\nQuick view\nOpen Peak\nCamp Hat\nSold out\nMSRP $40.00\nYour price $22.00\nOpen Peak\nCamp Sock\nMSRP $20.00\nAbout us";
   const pastePage = () => o.getByLabel("Paste the page here").evaluate((box, text) => {
     const clipboardData = new DataTransfer();
@@ -292,7 +293,7 @@ try {
   await owner.sees("3 items found.", "one paste finds every item");
   ok("prices land where they belong", (await o.locator('[name="msrp:0"]').inputValue()) === "400" && (await o.locator('[name="price:0"]').inputValue()) === "233" && (await o.locator('[name="brand:0"]').inputValue()) === "Open Peak");
   ok("what's missing isn't made up, or picked", (await o.locator('[name="price:2"]').inputValue()) === "" && !(await o.locator('[name="item"]').nth(2).isChecked()));
-  await o.getByRole("heading", { name: "Bring in a page" }).scrollIntoViewIfNeeded(); await owner.shot("paste"); await owner.fits("a pasted page");
+  await o.locator("#paste summary").scrollIntoViewIfNeeded(); await owner.shot("paste"); await owner.fits("a pasted page");
   await o.locator('[name="item"]').nth(2).check(); await o.getByRole("button", { name: "Add what’s checked" }).click();
   await owner.sees("Camp Sock: your price is missing."); ok("nothing is half saved", (await db.product.count({ where: { brand: { name: "Open Peak" } } })) === 0);
   await o.locator('[name="item"]').nth(2).uncheck(); await o.getByRole("button", { name: "Add what’s checked" }).click();
@@ -312,17 +313,34 @@ try {
   await o.locator("details[open]", { hasText: "Gift Shell" }).getByLabel("Your price").fill("229");
   await owner.shot("check"); await owner.fits("checking an item");
   await o.getByRole("button", { name: "Checked today" }).first().click();
-  await o.getByRole("heading", { name: "Items", exact: true }).waitFor();
+  await o.getByRole("heading", { name: "Prices you entered" }).waitFor();
   ok("checking it updates the shop", (await shopper("/p/open-peak-gift-shell")).includes("$229"));
   await owner.go("/admin/connections/outdoor-prolink");
   await o.getByRole("button", { name: "Set it up" }).click();
-  await o.getByRole("link", { name: "Paste your brand list" }).click();
+  await o.locator("summary", { hasText: "Bring in a list" }).click(); await o.getByRole("link", { name: "Paste a brand list" }).click();
   await o.waitForURL(/from=/);
   ok("the list form already knows its program", (await o.getByLabel("Which program is it from?").locator("option:checked").innerText()) === "Outdoor Prolink");
   await o.getByLabel("Or paste it here").fill("Wide Two\nWide Three");
   await o.getByRole("button", { name: "Check the list" }).click(); await o.getByRole("button", { name: "Import 2" }).click();
   await owner.sees("2 new brands");
   ok("eligible brands join the shop's list", /Wide Two/.test(await shopper("/brands")));
+  // From there a brand's items arrive by themselves, priced from the program's discount.
+  const tent = structuredClone(store.find((p) => p.id === "aaa111"));
+  store.push({ ...tent, id: "tent1", title: "Wide Two Lookout Tent", brands: [{ id: "w", name: "Wide Two" }], gender: null, variants: { options: [], selected: [] }, category: { title: "Tents", slug: "tents", path: [] }, offers: [{ ...tent.offers[0], domain: "rei.com", price: { price: 400, compare_at_price: null, currency: "USD" } }] });
+  await db.discountSource.update({ where: { slug: "outdoor-prolink" }, data: { defaultBps: 3000 } });
+  await owner.go("/admin/connections/outdoor-prolink");
+  await o.getByRole("button", { name: "Refresh now" }).click(); await owner.sees("1 new item added.", "a program's brands stock themselves");
+  await owner.go("/admin/connections/outdoor-prolink"); ok("a brand with nothing reliable is named", /Wide Three\./.test(await o.locator("details", { hasText: "No reliable listings" }).textContent()));
+  await owner.shot("program-live"); await owner.fits("a program's page");
+  const lookout = await shopper("/p/wide-two-lookout-tent");
+  ok("at an estimated price, with no program named", lookout.includes("$280") && lookout.includes("Estimated purchase price") && !/prolink|channel3\.ai/i.test(lookout));
+  const review = async () => { await o.locator("summary", { hasText: "What it carries for you" }).click(); };
+  await review(); await o.getByLabel("Wide Two, % off").fill("45"); await owner.shot("program-brands"); await owner.fits("the brand review");
+  await o.getByRole("button", { name: "Save brands" }).click(); await owner.sees("Saved 1 change.");
+  ok("a brand's own discount counts instead", (await shopper("/p/wide-two-lookout-tent")).includes("$220"));
+  await owner.go("/admin/connections/outdoor-prolink"); await review();
+  await o.locator('.brand-rates input[name="on"]').nth(1).uncheck(); await o.getByRole("button", { name: "Save brands" }).click(); await owner.sees("The shop follows right away.");
+  await walt.go("/p/wide-two-lookout-tent"); await walt.sees("Off the trail", "a brand he can't buy leaves the shop");
   // What the owner does on a phone: share a link, paste the page, check, add.
   const page2 = "https://www.expertvoice.com/product/open-peak-ridge-parka?color=moss&ref=1";
   await owner.go(`/admin/add?url=${encodeURIComponent(page2)}`);

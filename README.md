@@ -44,21 +44,20 @@ Money is whole cents; discounts are basis points.
 
 ## Connections
 
-Dashboard > Connections covers four sources of two kinds. The pages always say which is which.
+Dashboard > Connections covers four programs. What they carry is kept current from public stores, so nothing has to be typed in or imported day to day.
 
-**The North Face is live, from public retail data.** `src/lib/retail-sync.ts` reads the brand's own current listings (price, sizes, stock, photos) through [Channel3](https://trychannel3.com)'s product search service: no key, no account, no cost, and nothing about the owner or the customer is sent. Items are checked when someone opens them or their cart, and all of them once a day, when new ones are added. `src/lib/retail.ts` turns a listing into an item and is strict about it:
+**The catalog comes from public retail data.** For every brand an active program carries, `src/lib/retail-sync.ts` reads current listings (price, sizes, colors, stock, photos) through [Channel3](https://trychannel3.com)'s product search service: no key, no account, no cost, and only brand names are sent. An item is checked when someone opens it or its cart, and once a day besides. New items are looked for weekly, brand by brand (The North Face daily). Rounds run every two hours (`vercel.json`); each does what is due and fits, and the next carries on. `src/lib/retail.ts` turns a listing into an item and is strict about it:
 
-- The price shown is the program's rate off the **regular** price, and always an estimate. A retail price is never shown as a program's own or as checked.
-- A sale item whose regular price isn't stated is left out, not guessed. So are kids' items and clothes listed without sizes.
+- Only the brand's own store and a list of known US outdoor shops count. The regular price is the one they agree on. An outlet's price is never taken for it.
+- A listing with no clear regular price, photo, or size where one matters is left out, not guessed. So are kids' items and used goods.
 - A size is only called in stock or sold out when the listing speaks for that store alone.
+- A brand with nothing reliable is named on its program's page, and nothing is made up for it.
 
-**Outdoor Prolink, Pursuit Prolink and ExpertVoice are by hand.** As of December 2026 none of them offers members an API, a feed or an export, and Prolink's terms and ExpertVoice's agreement rule out automated access. Don't add a scraper, a browser script or a stored login to get around that. The owner's own signed-in browser is the link instead:
+**Your price is worked out per program.** Each program has a usual discount, and each brand can have its own. Every program that carries a brand is compared, and the best price is the one shown, always as an estimate. A retail price is never shown as a program's own or as checked. Only a price the owner has seen and entered is confirmed. Brand lists and discounts live in the database, never in this repository.
 
-- Copy a whole page and paste it on the program's page here. Every item on it comes in at once, after a look over the list. Pasting it again updates them.
-- `/admin/add` takes a link from the phone's share sheet (`share_target` on Android, a shortcut on iPhone) and opens that item's form or price check.
-- Pasted text is read in the browser by `src/lib/listing.ts` and never saved.
+**The accounts themselves aren't linked.** As of December 2026 Outdoor Prolink, Pursuit Prolink and ExpertVoice offer members no API, feed or export, and Prolink's terms and ExpertVoice's agreement rule out automated access. Don't add a scraper, a browser script or a stored login to get around that. For an exact price, the owner can paste a page on the program's page, or send a link to `/admin/add` from the phone's share sheet. Pasted text is read in the browser by `src/lib/listing.ts` and never saved.
 
-`src/lib/connections.ts` describes the four. `src/lib/connection-status.ts` works out what is due another look. If a program ever grants real access, it belongs beside those, and only then may it be called live.
+`src/lib/connections.ts` describes the four. `src/lib/connection-status.ts` counts what each brought in and what is due another look.
 
 ## What stays private
 

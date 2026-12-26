@@ -1,9 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
+import { Fragment } from "react";
 import { deleteProduct, saveProduct } from "@/app/actions/admin";
 import { compareSizes, pricingInclude, priceOf, readSpecs } from "@/lib/catalog";
 import { db } from "@/lib/db";
-import { money, moneyInput, percent } from "@/lib/money";
+import { money, moneyExact, moneyInput, percent } from "@/lib/money";
 import type { Rejection } from "@/lib/pricing";
 import { ago, day, lastDay } from "@/lib/text";
 import { ActionForm } from "../forms";
@@ -19,7 +20,7 @@ export const editInclude = {
 type Editing = Prisma.ProductGetPayload<{ include: typeof editInclude }>;
 
 const WHY: Record<Rejection["why"], string> = {
-  inactive: "turned off", expired: "expired", excluded: "excluded", "no-rate": "no discount entered", "above-retail": "not below retail",
+  inactive: "turned off", expired: "expired", excluded: "excluded", "no-rate": "no discount entered", "above-retail": "not below retail", "may-not-carry": "may not carry it",
 };
 
 export interface Prefill { request?: string; url?: string; name?: string; brand?: string; msrp?: string; sizes?: string; colors?: string }
@@ -43,10 +44,16 @@ export async function ProductForm({ product: p, prefill = {} }: { product?: Edit
       {price && (
         <p className="notice price-now">
           {price.cents === null ? `No discount yet, so the shop shows ${money(p.msrpCents)} retail.` : `The shop shows ${money(price.cents)}, ${price.state === "CONFIRMED" ? "verified" : "as an estimate"} (${percent(Math.round(price.savingsBps / 100) * 100)} off), from ${price.sourceName === "Your price" ? "the price you set" : price.sourceName}.`}
-          {price.rejected.length > 0 && ` Not used: ${price.rejected.map((r) => `${r.sourceName} (${WHY[r.why]})`).join(", ")}.`}
+          {price.candidates.length < 2 && price.rejected.length > 0 && ` Not used: ${price.rejected.map((r) => `${r.sourceName} (${WHY[r.why]})`).join(", ")}.`}
         </p>
       )}
-      {p && p.retailIds.length > 0 && <p className="notice price-now">Kept current from its public store{p.retailAt && `, last checked ${ago(p.retailAt)}`}. Retail price, sizes, colors and stock follow the store, so a change to them here won&rsquo;t last. <a className="link" href={`/admin/products/${p.id}/store`} target="_blank" rel="noopener noreferrer">Open it at the store</a></p>}
+      {price && price.candidates.length > 1 && (
+        <dl className="facts price-now" aria-label="Every program's price">
+          {price.candidates.map((c) => <Fragment key={c.sourceId}><dt>{c.sourceName}</dt><dd className="num">{c.cents === price.candidates[0].cents && c.state === price.candidates[0].state ? <strong>{moneyExact(c.cents)}, best</strong> : moneyExact(c.cents)}<span className="muted">, {c.state === "CONFIRMED" ? "checked" : "estimated"}</span></dd></Fragment>)}
+          {price.rejected.map((r) => <Fragment key={r.sourceId}><dt>{r.sourceName}</dt><dd className="muted">{WHY[r.why][0].toUpperCase() + WHY[r.why].slice(1)}</dd></Fragment>)}
+        </dl>
+      )}
+      {p && p.retailIds.length > 0 && <p className="notice price-now">Kept current from {p.retailStore ?? "its public store"}{p.retailAt && `, last checked ${ago(p.retailAt)}`}. Retail price, sizes, colors and stock follow the store, so a change to them here won&rsquo;t last. <a className="link" href={`/admin/products/${p.id}/store`} target="_blank" rel="noopener noreferrer">Open it at the store</a></p>}
       <ActionForm action={saveProduct.bind(null, p?.id ?? null)} submit={p ? "Save" : "Add product"} busy="Saving" className="form product-form">
         {prefill.request && <input type="hidden" name="request" value={prefill.request} />}
         <label className="field"><span>Link to it at the brand or shop</span><input name="sourceUrl" type="url" inputMode="url" placeholder="https://" defaultValue={p?.sourceUrl ?? prefill.url ?? ""} /></label>

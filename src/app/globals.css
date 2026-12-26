@@ -241,6 +241,8 @@ main:has(.finder:last-child) + .foot { border-top: 0; margin-top: 0; }
 .facet > summary svg { transition: transform 0.2s var(--ease); }
 .facet[open] > summary svg { transform: rotate(180deg); }
 .facet > div { padding-bottom: 14px; }
+.facet .long { max-height: 380px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+.facet .long .check { display: flex; }
 .facet .check .muted { margin-left: auto; font-size: 14px; }
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .pill { position: relative; }

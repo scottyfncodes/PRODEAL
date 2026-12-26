@@ -21,6 +21,8 @@ export interface SourceTerms {
   active: boolean;
   defaultBps: number | null;
   expiresAt: Date | null;
+  /** A store-wide discount covers what that store carries, which isn't everything a brand makes. */
+  kind?: "DIRECTORY" | "BRAND" | "RETAILER";
 }
 
 export interface BrandTerms {
@@ -45,6 +47,8 @@ export interface PricingInput {
   categorySlugs: string[];
   overrideCents: number | null;
   overrideUntil: Date | null;
+  /** It came from public stores, not from a program's own page. */
+  fromStores?: boolean;
   brandOffers: BrandTerms[];
   productOffers: ProductTerms[];
 }
@@ -61,7 +65,7 @@ export interface Candidate {
 export interface Rejection {
   sourceId: string;
   sourceName: string;
-  why: "inactive" | "expired" | "excluded" | "no-rate" | "above-retail";
+  why: "inactive" | "expired" | "excluded" | "no-rate" | "above-retail" | "may-not-carry";
 }
 
 export interface Quote {
@@ -110,6 +114,7 @@ export function quote(input: PricingInput, now: Date = new Date()): Quote {
     } else if (brand) {
       if (!brand.active) { reject("inactive"); continue; }
       if (isPast(brand.expiresAt, now)) { reject("expired"); continue; }
+      if (input.fromStores && source.kind === "RETAILER") { reject("may-not-carry"); continue; }
       if (brand.excludedCategories.some((c) => input.categorySlugs.includes(c))) { reject("excluded"); continue; }
       // A range is quoted at its low end: the customer is never promised more than the least it could be.
       const bps = brand.minBps ?? source.defaultBps;

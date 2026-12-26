@@ -1,18 +1,23 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
-import { searchTextFor } from "./catalog";
+import { carried, searchTextFor } from "./catalog";
 import { db } from "./db";
-import { mergeRetail, readRetail, RETAIL_SLUG, retailKey, retailPhotos, SEARCHES, storeOffer, type RetailGroup, type RetailItem } from "./retail";
+import { madeBy, makerKey, firstSearches, mergeRetail, NORTH_FACE, readRetail, RETAIL_SLUG, retailKey, retailPhotos, SEARCHES, searchesFor, storeOffer, type Maker, type RetailGroup, type RetailItem } from "./retail";
 import { brandKey, slugify } from "./text";
 
 /**
- * Keeps The North Face's retail items current. Uses Channel3's free, keyless
- * search and lookup, the two tools it documents, and sends nothing about anyone.
- * Prices are looked at again when an item is opened and once a day.
+ * Keeps the shop's brands current from public stores: whatever the owner's
+ * programs carry. Uses Channel3's free, keyless search and lookup, the two tools
+ * it documents, and sends nothing about anyone but a brand's name. Prices are
+ * looked at again when an item is opened and once a day. What a brand makes is
+ * searched for once a week, The North Face's once a day.
  */
 
 const SERVICE = process.env.RETAIL_URL || "https://mcp.channel3.ai/";
 export const HOUR = 36e5;
+const DAILY = 20 * HOUR, WEEKLY = 6.5 * 24 * HOUR;
+
+const makerOf = (brand: { matchKey: string; name: string }): Maker => (brand.matchKey === brandKey(NORTH_FACE.name) ? NORTH_FACE : { name: brand.name });
 
 export async function ask(tool: "search_products" | "get_products", args: object, timeout = 25_000): Promise<Record<string, unknown>[]> {
   const response = await fetch(SERVICE, {
@@ -27,22 +32,23 @@ export async function ask(tool: "search_products" | "get_products", args: object
   return products;
 }
 
-/** Runs a few at a time. One that fails is left out and counted. */
-async function pool<T, R>(items: T[], size: number, work: (item: T) => Promise<R>): Promise<{ done: R[]; failed: number }> {
+/** Runs a few at a time, and starts nothing new after `end`. One that fails is left out and counted. */
+async function pool<T, R>(items: T[], size: number, work: (item: T) => Promise<R>, end = Infinity): Promise<{ done: R[]; failed: number; left: number }> {
   const queue = [...items], done: R[] = [];
   let failed = 0;
   await Promise.all(Array.from({ length: size }, async () => {
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+      if (Date.now() >= end) { queue.unshift(next); return; }
       try { done.push(await work(next)); } catch (error) { failed += 1; console.error("Retail lookup:", (error as Error).message); }
     }
   }));
-  return { done, failed };
+  return { done, failed, left: queue.length };
 }
 
 const chunks = <T,>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
 
 const live = { retailIds: { isEmpty: false }, status: { not: "ARCHIVED" } } satisfies Prisma.ProductWhereInput;
-const kept = { variants: { orderBy: { sort: "asc" } } } satisfies Prisma.ProductInclude;
+const kept = { variants: { orderBy: { sort: "asc" } }, brand: { select: { name: true, matchKey: true } } } satisfies Prisma.ProductInclude;
 
 function variantsOf(g: RetailGroup) {
   const sizes = g.sizes.length ? g.sizes : [{ size: "", availability: "UNKNOWN" as const }];
@@ -50,22 +56,25 @@ function variantsOf(g: RetailGroup) {
 }
 const same = (a: object[], b: object[], keys: string[]) => JSON.stringify(a, keys) === JSON.stringify(b, keys);
 
-/** Brings one item up to date. What the owner wrote about it is left alone. */
-async function update(p: Prisma.ProductGetPayload<{ include: typeof kept }>, items: RetailItem[], now: Date) {
+/** Brings one item up to date. What the owner wrote about it is left alone. True when only the time of the look has changed. */
+async function update(p: Prisma.ProductGetPayload<{ include: typeof kept }>, items: RetailItem[], now: Date): Promise<boolean> {
   const g = mergeRetail(items);
-  if (!g) return db.product.update({ where: { id: p.id }, data: { availability: "UNAVAILABLE", retailAt: now } });
-  const variants = variantsOf(g);
-  return db.$transaction(async (tx) => {
-    if (!same(p.variants, variants, ["size", "color", "availability"])) {
+  if (!g) { await db.product.update({ where: { id: p.id }, data: { availability: "UNAVAILABLE", retailAt: now } }); return false; }
+  const variants = variantsOf(g), fresh = same(p.variants, variants, ["size", "color", "availability"]);
+  const data = { msrpCents: g.regularCents ?? p.msrpCents, retailSaleCents: g.saleCents, retailStore: g.store, availability: g.inStock ? ("AVAILABLE" as const) : ("UNAVAILABLE" as const) };
+  if (fresh && same([p], [data], Object.keys(data))) return true;
+  await db.$transaction(async (tx) => {
+    if (!fresh) {
       await tx.variant.deleteMany({ where: { productId: p.id } });
       await tx.variant.createMany({ data: variants.map((v) => ({ ...v, productId: p.id })) });
     }
-    await tx.product.update({ where: { id: p.id }, data: { ...(g.regularCents === null ? {} : { msrpCents: g.regularCents }), retailSaleCents: g.saleCents, availability: g.inStock ? "AVAILABLE" : "UNAVAILABLE", retailAt: now } });
+    await tx.product.update({ where: { id: p.id }, data: { ...data, retailAt: now } });
   });
+  return false;
 }
 
 /** Looks again at the live items among these that were last seen longer ago than `maxAge`. Says how many it couldn't. */
-export async function freshen(where: Prisma.ProductWhereInput, maxAge = HOUR, timeout = 25_000): Promise<{ checked: number; failed: number }> {
+export async function freshen(where: Prisma.ProductWhereInput, maxAge = HOUR, timeout = 25_000, end = Infinity): Promise<{ checked: number; failed: number }> {
   const now = new Date();
   // Taking turns: two visitors on one item, or a service that's down, cause one lookup a minute and not many.
   const mine = await db.product.updateManyAndReturn({
@@ -73,7 +82,7 @@ export async function freshen(where: Prisma.ProductWhereInput, maxAge = HOUR, ti
     data: { retailTriedAt: now }, select: { id: true },
   });
   if (!mine.length) return { checked: 0, failed: 0 };
-  const products = await db.product.findMany({ where: { id: { in: mine.map((m) => m.id) } }, include: kept });
+  const products = await db.product.findMany({ where: { id: { in: mine.map((m) => m.id) } }, include: kept, orderBy: { retailAt: { sort: "asc", nulls: "first" } } });
   // An item's listings stay together, so a lookup that fails never makes one look sold out.
   const batches: (typeof products)[] = [];
   let room = 0;
@@ -81,24 +90,26 @@ export async function freshen(where: Prisma.ProductWhereInput, maxAge = HOUR, ti
     if (room < p.retailIds.length) { batches.push([]); room = 40; }
     batches.at(-1)!.push(p); room -= p.retailIds.length;
   }
-  const { failed } = await pool(batches, 3, async (batch) => {
-    const found = new Map((await ask("get_products", { product_ids: batch.flatMap((p) => p.retailIds) }, timeout)).map((r) => [r.id, readRetail(r)]));
+  const { done, failed } = await pool(batches, 4, async (batch) => {
+    const found = new Map((await ask("get_products", { product_ids: batch.flatMap((p) => p.retailIds) }, timeout)).map((r) => [r.id, r]));
     if (!found.size) throw new Error("Nothing came back.");
-    for (const p of batch) await update(p, p.retailIds.flatMap((id) => found.get(id) ?? []), now);
-  });
-  return { checked: products.length, failed };
+    const as = [];
+    for (const p of batch) if (await update(p, p.retailIds.flatMap((id) => readRetail(found.get(id), makerOf(p.brand)) ?? []), now)) as.push(p.id);
+    if (as.length) await db.product.updateMany({ where: { id: { in: as } }, data: { retailAt: now } });
+    return batch.length;
+  }, end);
+  return { checked: done.reduce((n, d) => n + d, 0), failed };
 }
 
 /** For a page about to be shown: never slower than a few seconds, and never an error. What's on file says when it was seen. */
 export const freshenQuietly = (where: Prisma.ProductWhereInput, maxAge = HOUR) =>
   freshen(where, maxAge, 4000).catch((error) => { console.error("Retail lookup:", error); });
 
-/** Puts new items in the shop, and ties new listings to items already here. */
-export async function addRetail(items: RetailItem[]): Promise<number> {
-  const source = await db.discountSource.findUnique({ where: { slug: RETAIL_SLUG } });
-  if (!source) return 0;
-  const brand = await db.brand.upsert({ where: { matchKey: brandKey(source.name) }, create: { matchKey: brandKey(source.name), name: source.name, slug: slugify(source.name) }, update: {} });
-  await db.brandOffer.upsert({ where: { brandId_sourceId: { brandId: brand.id, sourceId: source.id } }, create: { brandId: brand.id, sourceId: source.id }, update: {} });
+type Shelf = { id: string; name: string; matchKey: string };
+
+/** Puts a brand's new items in the shop, and ties new listings to items already here. */
+async function addRetail(brand: Shelf, items: RetailItem[]): Promise<number> {
+  const house = makerOf(brand).store !== undefined;
   const [here, categories] = await Promise.all([db.product.findMany({ where: { brandId: brand.id }, select: { id: true, name: true, slug: true, retailIds: true, msrpCents: true } }), db.category.findMany()]);
   const known = new Set(here.flatMap((p) => p.retailIds)), slugs = new Set(here.map((p) => p.slug));
   // One item is often listed once per color. The same words at another price are another item, unless the name matches to the letter.
@@ -106,7 +117,8 @@ export async function addRetail(items: RetailItem[]): Promise<number> {
   for (const i of items) {
     if (known.has(i.id) || !i.adult || i.vague) continue;
     known.add(i.id);
-    const key = retailKey(i.name), group = groups.find((g) => g.key === key && (g.name === i.name || g.cents === null || i.regularCents === null || g.cents === i.regularCents));
+    // Other makers' listings come from many shops, each with its own idea of the price, so there the words decide.
+    const key = retailKey(i.name), group = groups.find((g) => g.key === key && (!house || g.name === i.name || g.cents === null || i.regularCents === null || g.cents === i.regularCents));
     if (group) { group.items.push(i); group.cents ??= i.regularCents; } else groups.push({ old: null, key, name: i.name, cents: i.regularCents, items: [i] });
   }
   let added = 0;
@@ -125,7 +137,7 @@ export async function addRetail(items: RetailItem[]): Promise<number> {
     const cats = categories.filter((c) => g.categories.includes(c.slug));
     await db.product.create({
       data: {
-        slug, name: g.name, brandId: brand.id, description: g.description, specs: g.specs, msrpCents: g.regularCents, retailSaleCents: g.saleCents, retailIds: g.ids.slice(0, 20), retailAt: now, retailTriedAt: now,
+        slug, name: g.name, brandId: brand.id, description: g.description, specs: g.specs, msrpCents: g.regularCents, retailSaleCents: g.saleCents, retailStore: g.store, retailIds: g.ids.slice(0, 20), retailAt: now, retailTriedAt: now,
         status: "ACTIVE", availability: "AVAILABLE", publishedAt: now, searchText: searchTextFor({ name: g.name, brandName: brand.name, categories: cats.map((c) => c.name), colors: g.colors }),
         images: { create: g.images.map((i, sort) => ({ ...i, sort })) }, variants: { create: variantsOf(g) }, categories: { create: cats.map((c) => ({ categoryId: c.id })) },
       },
@@ -135,28 +147,72 @@ export async function addRetail(items: RetailItem[]): Promise<number> {
   return added;
 }
 
-/** The whole round: every item on file, then a look for new ones. */
-export async function syncRetail(): Promise<{ checked: number; added: number; failed: number }> {
-  const source = await db.discountSource.findUnique({ where: { slug: RETAIL_SLUG } });
-  if (!source?.active) return { checked: 0, added: 0, failed: 0 };
-  const known = new Set((await db.product.findMany({ where: { retailIds: { isEmpty: false } }, select: { retailIds: true } })).flatMap((p) => p.retailIds));
-  const [again, searched] = await Promise.all([freshen({}), pool(SEARCHES, 6, (query) => ask("search_products", { query }))]);
-  const fresh = [...new Set(searched.done.flat().filter((r) => typeof r.id === "string" && !known.has(r.id) && storeOffer(r)).map((r) => r.id as string))];
-  const looked = await pool(chunks(fresh, 40), 3, (ids) => ask("get_products", { product_ids: ids }));
-  const added = await addRetail(looked.done.flat().flatMap((r) => readRetail(r) ?? []));
-  const failed = again.failed + searched.failed + looked.failed;
-  // Only a round that mostly worked counts as one.
-  if (failed * 2 < SEARCHES.length) await db.discountSource.update({ where: { id: source.id }, data: { refreshedAt: new Date() } });
-  return { checked: again.checked, added, failed };
+/** The most searches one brand gets in a round. */
+const LOOKS = 32;
+
+/** Looks for everything one brand makes. It throws when most of the asking failed, and is tried again next round. */
+async function stock(brand: Shelf): Promise<number> {
+  const maker = makerOf(brand), house = maker.store !== undefined, full = new Map<string, Record<string, unknown>>(), done = new Set<string>();
+  const known = new Set((await db.product.findMany({ where: { brandId: brand.id }, select: { retailIds: true } })).flatMap((p) => p.retailIds));
+  const seen = new Set<string>();
+  let failed = 0;
+  // Searches name the listings, and a second call reads them in full.
+  const look = async (queries: string[]) => {
+    queries.forEach((q) => done.add(q));
+    const round = await pool(queries, house ? 6 : 5, (query) => ask("search_products", { query }));
+    const fresh = [...new Set(round.done.flat().filter((r) => typeof r.id === "string" && !seen.has(r.id) && madeBy(r, maker) && (!house || storeOffer(r, maker))).map((r) => r.id as string))];
+    fresh.forEach((id) => seen.add(id));
+    const read = await pool(chunks(fresh.filter((id) => !house || !known.has(id)), 40), 3, (ids) => ask("get_products", { product_ids: ids }));
+    if (read.failed) throw new Error(`${brand.name}: its listings couldn't be read.`);
+    for (const r of read.done.flat()) full.set(r.id as string, r);
+    failed += round.failed;
+  };
+  // The first look shows what kinds of things a brand makes. Each kind then gets a look of its own.
+  for (let next = house ? SEARCHES : firstSearches(maker); next.length; next = house ? [] : searchesFor(maker, [...full.values()]).filter((q) => !done.has(q)).slice(0, Math.max(0, LOOKS - done.size))) await look(next);
+  if (failed * 2 > done.size) throw new Error(`${brand.name}: too much went unanswered.`);
+  const added = await addRetail(brand, [...full.values()].flatMap((r) => readRetail(r, maker) ?? []));
+  await db.brand.update({ where: { id: brand.id }, data: { catalogAt: new Date(), catalogSkipped: await skipped(brand.id, seen.size) } });
+  return added;
+}
+
+/** How many of the listings found didn't make it into the shop. */
+const skipped = async (brandId: string, seen: number) => Math.max(0, seen - (await db.product.findMany({ where: { brandId, retailIds: { isEmpty: false } }, select: { retailIds: true } })).flatMap((p) => p.retailIds).length);
+
+export interface Round { checked: number; added: number; failed: number; /** Brands still waiting for their first or weekly look. */ left: number }
+
+/**
+ * A round: every item on file that's due, then the brands that are, the ones
+ * waiting longest first. It stops starting new work when its time is up and the
+ * next round carries on from there.
+ */
+export async function syncRetail({ sourceId, forMs = 230_000 }: { sourceId?: string; forMs?: number } = {}): Promise<Round> {
+  const end = Date.now() + forMs, now = new Date();
+  const house = await db.discountSource.findUnique({ where: { slug: RETAIL_SLUG } });
+  if (house?.active) {
+    const name = NORTH_FACE.name, matchKey = brandKey(name), brand = await db.brand.upsert({ where: { matchKey }, create: { matchKey, name, slug: slugify(name) }, update: {} });
+    await db.brandOffer.upsert({ where: { brandId_sourceId: { brandId: brand.id, sourceId: house.id } }, create: { brandId: brand.id, sourceId: house.id }, update: {} });
+  }
+  const mine = { AND: [carried, { hidden: false, isSample: false }, sourceId ? { offers: { some: { sourceId, active: true } } } : {}] } satisfies Prisma.BrandWhereInput;
+  const again = await freshen({ brand: mine }, sourceId ? HOUR : DAILY, 25_000, end);
+  const all = await db.brand.findMany({ where: mine, orderBy: { catalogAt: { sort: "asc", nulls: "first" } }, select: { id: true, name: true, matchKey: true, catalogAt: true } });
+  const due = all.filter((b) => !b.catalogAt || now.getTime() - b.catalogAt.getTime() > (makerOf(b).store ? DAILY : WEEKLY));
+  const { done, failed, left } = await pool(due, 7, async (b) => {
+    // Two rounds at once take different brands.
+    const { count } = await db.brand.updateMany({ where: { id: b.id, OR: [{ catalogTriedAt: null }, { catalogTriedAt: { lt: new Date(Date.now() - 5 * 60_000) } }] }, data: { catalogTriedAt: new Date() } });
+    return count ? stock(b) : 0;
+  }, end);
+  return { checked: again.checked, added: done.reduce((n, d) => n + d, 0), failed: again.failed + failed, left };
 }
 
 /** The store's own page for an item, for the owner to buy it. Its address is short-lived, so it's asked for each time. */
 export async function storePage(productId: string): Promise<string | null> {
-  const p = await db.product.findUnique({ where: { id: productId }, select: { retailIds: true } });
+  const p = await db.product.findUnique({ where: { id: productId }, select: { retailIds: true, retailStore: true, brand: { select: { name: true, matchKey: true } } } });
   if (!p?.retailIds.length) return null;
-  const offers = (await ask("get_products", { product_ids: p.retailIds }, 8000)).flatMap((r) => storeOffer(r) ?? []);
-  const url = (offers.find((o) => o.inStock) ?? offers[0])?.url;
-  return url && URL.canParse(url) && new URL(url).protocol === "https:" && /(^|\.)(trychannel3|thenorthface)\.com$/.test(new URL(url).hostname) ? url : null;
+  const offers = (await ask("get_products", { product_ids: p.retailIds }, 8000)).flatMap((r) => storeOffer(r, makerOf(p.brand)) ?? []);
+  const found = offers.find((o) => o.inStock && o.store === p.retailStore) ?? offers.find((o) => o.inStock) ?? offers[0];
+  if (!found || !URL.canParse(found.url)) return null;
+  const { protocol, hostname } = new URL(found.url);
+  return protocol === "https:" && ["trychannel3.com", found.store].some((d) => hostname === d || hostname.endsWith(`.${d}`)) ? found.url : null;
 }
 
 const plain = (s: string) => s.toLowerCase().replace(/[™®©'’]/g, "").replace(/[^a-z0-9/.]+/g, " ").trim().split(" ").filter(Boolean);
@@ -174,7 +230,7 @@ export async function findPhotos(where: Prisma.ProductWhereInput, take = 60): Pr
   const bare = await db.product.findMany({ where: { AND: [where, { images: { none: {} }, isSample: false, status: { not: "ARCHIVED" }, OR: [{ retailTriedAt: null }, { retailTriedAt: { lt: day } }] }] }, include: { brand: true }, orderBy: { updatedAt: "desc" }, take });
   const { done } = await pool(bare, 4, async (p) => {
     await db.product.update({ where: { id: p.id }, data: { retailTriedAt: new Date() } });
-    const match = (await ask("search_products", { query: `${p.brand.name} ${p.name}` })).find((r) => Array.isArray(r.brands) && r.brands.some((b) => brandKey(String(b?.name ?? "")) === p.brand.matchKey) && sameItem(p.name, p.brand.name, String(r.title ?? "")));
+    const match = (await ask("search_products", { query: `${p.brand.name} ${p.name}` })).find((r) => Array.isArray(r.brands) && r.brands.some((b) => makerKey(String(b?.name ?? "")) === makerKey(p.brand.name)) && sameItem(p.name, p.brand.name, String(r.title ?? "")));
     const photos = retailPhotos(match).slice(0, 3);
     if (!photos.length || (await db.productImage.count({ where: { productId: p.id } }))) return 0;
     await db.productImage.createMany({ data: photos.map((url, sort) => ({ productId: p.id, url, alt: `${p.brand.name} ${p.name}`, sort })) });

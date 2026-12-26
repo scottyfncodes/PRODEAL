@@ -123,3 +123,8 @@ input[type="file"] { font-size: 15px; padding-block: 6px; max-width: 100%; }
 .paste-line input { padding-inline: 10px; }
 button.link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; min-height: 32px; }
 .cap::first-letter { text-transform: uppercase; }
+.brand-rates > li { display: flex; align-items: center; justify-content: space-between; gap: 14px; border-bottom: 1px solid var(--rule); }
+.brand-rates .check { flex: 1; min-width: 0; min-height: 62px; line-height: 1.35; }
+.brand-rates .rate { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 15px; white-space: nowrap; }
+.brand-rates .rate input { width: 58px; min-height: 44px; padding-inline: 10px; text-align: right; }
+.brand-rates > li:has(input[name="on"]:not(:checked)) .rate { visibility: hidden; }
