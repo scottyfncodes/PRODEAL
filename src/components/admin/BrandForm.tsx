@@ -5,7 +5,6 @@ import { CATEGORIES } from "@/lib/categories";
 import { db } from "@/lib/db";
 import { day } from "@/lib/text";
 import { ActionForm } from "../forms";
-import { LogoField } from "./LogoField";
 
 const bps = (n: number | null | undefined) => (n ? n / 100 : "");
 
@@ -15,12 +14,11 @@ export async function BrandForm({ brand: b }: { brand?: Brand }) {
     <>
       <ActionForm action={saveBrand.bind(null, b?.id ?? null)} submit={b ? "Save" : "Add brand"} busy="Saving">
         <label className="field"><span>Name</span><input name="name" type="text" maxLength={80} required defaultValue={b?.name} /></label>
-        <label className="field"><span>Official website</span><input name="websiteUrl" type="text" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="https://" defaultValue={b?.websiteUrl ?? ""} /></label>
-        <LogoField initial={b?.logoUrl ?? null} name={b?.name ?? ""} />
         <div className="row2">
           <label className="field"><span>Usual % off</span><input name="min" type="text" inputMode="decimal" placeholder="40" defaultValue={bps(b?.minBps)} /></label>
           <label className="field"><span>Up to, if it varies</span><input name="max" type="text" inputMode="decimal" defaultValue={bps(b?.maxBps)} /></label>
         </div>
+        <label className="field"><span>Official website</span><input name="websiteUrl" type="text" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="https://" defaultValue={b?.websiteUrl ?? ""} /></label>
         <label className="field"><span>Program, only you see this</span><select name="program" defaultValue={b?.programId ?? ""}><option value="">None</option>{programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         <label className="field"><span>What the discount leaves out</span><textarea name="exclusions" rows={2} maxLength={600} placeholder="Sale items, new releases" defaultValue={b?.exclusions} /></label>
         <label className="field"><span>Limits on buying</span><textarea name="restrictions" rows={2} maxLength={600} placeholder="Two of each item a year" defaultValue={b?.restrictions} /></label>
@@ -30,6 +28,7 @@ export async function BrandForm({ brand: b }: { brand?: Brand }) {
         <div className="vouch">
           <label className="check"><input type="checkbox" name="confirmed" defaultChecked={Boolean(b?.confirmedAt)} /><span>I checked this discount in my own account{b?.confirmedAt && <span className="muted small"> ({day(b.confirmedAt)})</span>}<br /><span className="muted small">The brand is shown only while this is ticked.</span></span></label>
           <label className="check"><input type="checkbox" name="hidden" defaultChecked={b?.hidden} />Keep it hidden anyway</label>
+          {b?.logoUrl && <label className="check"><input type="checkbox" name="byName" /><span>Show its name instead of its logo<br /><span className="muted small">Only if the logo is wrong.</span></span></label>}
         </div>
       </ActionForm>
       {b && (

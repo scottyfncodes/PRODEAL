@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { after } from "next/server";
 import { BrandList } from "@/components/admin/BrandList";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { collectMissingLogos } from "@/lib/logos";
 import { offText } from "@/lib/pricing";
 import { day } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Brands" };
-export const maxDuration = 300;
 const YEAR = 365 * 864e5;
 
 export default async function Brands() {
@@ -18,13 +15,10 @@ export default async function Brands() {
     db.brand.findMany({ orderBy: { name: "asc" } }),
     db.program.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
-  // Any logos still missing turn up while the owner gets on with it.
-  after(() => collectMissingLogos(200_000).catch((error) => console.error("Logo search failed.", error)));
   return (
     <>
       <div className="head"><h1>Brands</h1><Link className="btn small" href="/admin/brands/new">Add a brand</Link></div>
-      <p className="muted intro">Tick the ones you can buy, add the discount if you know it, confirm. Until then nobody else sees them.</p>
-      <p className="links wall-link"><Link href="/admin/brands/logos">Logos<span className="muted small num">{brands.filter((b) => b.logoUrl).length} of {brands.length}</span></Link></p>
+      {brands.some((b) => !b.confirmedAt && !b.hidden) && <p className="muted intro">Tick the ones you can buy, add the discount if you know it, confirm. Until then nobody else sees them.</p>}
       <BrandList programs={programs} brands={brands.map((b) => {
         const state = b.hidden ? "hidden" : b.confirmedAt ? "live" : "check";
         const stale = state === "live" && Date.now() - b.confirmedAt!.getTime() > YEAR;

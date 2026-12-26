@@ -19,7 +19,7 @@ export default async function BrandPage({ params }: PageProps<"/brands/[slug]">)
   const me = await requireUser();
   const brand = await listedBrand((await params).slug);
   if (!brand) notFound();
-  const favorite = (await favoriteIds(me.id)).includes(brand.id), kinds = categoryNames(brand.categories);
+  const favorite = (await favoriteIds(me.id)).includes(brand.id), kinds = categoryNames(brand.categories), host = hostOf(brand.websiteUrl ?? "");
   return (
     <div className="wrap page brand-page">
       <div className="mast"><Logo name={brand.name} url={brand.logoUrl} eager /><FavoriteButton id={brand.id} name={brand.name} on={favorite} /></div>
@@ -34,7 +34,7 @@ export default async function BrandPage({ params }: PageProps<"/brands/[slug]">)
           <p className="muted small">{brand.minBps === null ? "Pick something you like and you’ll hear back with the exact price." : `The usual discount, checked ${day(brand.confirmedAt!)}. You’ll get the exact price for what you choose.`}</p>
         </div>
         <div className="actions">
-          {brand.websiteUrl && <a className="btn" href={brand.websiteUrl} target="_blank" rel="noopener noreferrer">Browse {hostOf(brand.websiteUrl)}<Icon name="out" size={17} /></a>}
+          {brand.websiteUrl && <a className="btn" href={brand.websiteUrl} target="_blank" rel="noopener noreferrer">{host.length > 24 ? "Visit their website" : `Browse ${host}`}<Icon name="out" size={17} /></a>}
           <Link className={brand.websiteUrl ? "btn quiet" : "btn"} href={`/request?brand=${brand.slug}`}>Request gear</Link>
         </div>
         {(brand.exclusions || brand.restrictions) && (

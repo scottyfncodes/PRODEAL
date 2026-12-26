@@ -11,13 +11,13 @@ export function Asked({ request: r }: { request: Facts }) {
   const each = r.quantity > 1 ? " each" : "";
   return (
     <dl className="specs">
+      {r.url && <div><dt>Product page</dt><dd><a className="link out" href={r.url} target="_blank" rel="noopener noreferrer">{hostOf(r.url)}<Icon name="out" size={14} /></a></dd></div>}
       {r.size && <div><dt>Size</dt><dd>{r.size}</dd></div>}
       {r.color && <div><dt>Color</dt><dd>{r.color}</dd></div>}
       <div><dt>Quantity</dt><dd>{r.quantity}</dd></div>
       {r.retailCents !== null && <div><dt>Listed price</dt><dd>{money(r.retailCents)}{each}</dd></div>}
       {r.estLowCents !== null && r.estHighCents !== null && <div><dt>Estimate</dt><dd>{rangeText(r.estLowCents, r.estHighCents)}{each}</dd></div>}
       {r.notes && <div><dt>Notes</dt><dd className="prose">{r.notes}</dd></div>}
-      <div><dt>Product page</dt><dd><a className="link out" href={r.url} target="_blank" rel="noopener noreferrer">{hostOf(r.url)}<Icon name="out" size={14} /></a></dd></div>
     </dl>
   );
 }

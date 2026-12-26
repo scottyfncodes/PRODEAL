@@ -27,18 +27,19 @@ export default async function Requests({ searchParams }: PageProps<"/admin">) {
   await requireAdmin();
   const all = (await searchParams).all === "1";
   const include = { user: { select: { name: true } } };
-  const [needs, waiting, past, live, people, contact] = await Promise.all([
+  const [needs, waiting, past, live, people, settings] = await Promise.all([
     db.gearRequest.findMany({ where: { status: { in: NEEDS_OWNER } }, orderBy: { updatedAt: "asc" }, include }),
     db.gearRequest.findMany({ where: { status: { in: ["QUOTED", "ORDERED", "SHIPPED"] } }, orderBy: { updatedAt: "desc" }, include }),
     db.gearRequest.findMany({ where: { status: { in: ["COMPLETED", "DECLINED"] } }, orderBy: { updatedAt: "desc" }, include, take: all ? 500 : 11 }),
     db.brand.count({ where: listed }),
     db.user.count({ where: { role: "CUSTOMER", disabledAt: null } }),
-    db.setting.count({ where: { key: "ownerPhone", value: { not: "" } } }),
+    db.setting.findMany({ where: { key: { in: ["ownerPhone", "payNote"] }, value: { not: "" } }, select: { key: true } }).then((rows) => rows.map((r) => r.key)),
   ]);
   const setup = [
     live === 0 && { href: "/admin/brands", what: "Choose your brands", why: "Tick the ones you can buy. Nobody sees a brand until you do.", go: "Confirm" },
     people === 0 && { href: "/admin/people", what: "Invite someone", why: "They get a private link to choose a password.", go: "Invite" },
-    contact === 0 && { href: "/admin/settings", what: "Add your phone number", why: "So their texts about a request come straight to you.", go: "Add" },
+    !settings.includes("ownerPhone") && { href: "/admin/settings", what: "Add your phone number", why: "So their texts about a request come straight to you.", go: "Add" },
+    !settings.includes("payNote") && { href: "/admin/settings", what: "Say how to pay you", why: "Shown once someone says yes to a price.", go: "Add" },
   ].filter((x) => x !== false);
   return (
     <>
@@ -51,7 +52,7 @@ export default async function Requests({ searchParams }: PageProps<"/admin">) {
       )}
       {needs.length === 0 && <p className="note">{waiting.length || past.length ? "You’re all caught up." : "Nothing has been asked for yet. New requests land right here."}</p>}
       {setup.length > 0 && (
-        <section className="block"><h2>Before you share it</h2><ul className="rows todo" role="list">{setup.map((s) => <li key={s.href}><Link className="row" href={s.href}><span><strong>{s.what}</strong><br /><span className="muted small">{s.why}</span></span><span className="go">{s.go}</span></Link></li>)}</ul></section>
+        <section className="block"><h2>Before you share it</h2><ul className="rows todo" role="list">{setup.map((s) => <li key={s.what}><Link className="row" href={s.href}><span><strong>{s.what}</strong><br /><span className="muted small">{s.why}</span></span><span className="go">{s.go}</span></Link></li>)}</ul></section>
       )}
       {waiting.length > 0 && <section className="block"><h2>Under way</h2><ul className="lines" role="list">{waiting.map((r) => <Line key={r.id} r={r} />)}</ul></section>}
       {past.length > 0 && <section className="block"><h2>Done</h2><ul className="lines" role="list">{past.slice(0, all ? 500 : 10).map((r) => <Line key={r.id} r={r} />)}</ul>{!all && past.length > 10 && <Link className="text-btn" href="/admin?all=1">Show them all</Link>}</section>}

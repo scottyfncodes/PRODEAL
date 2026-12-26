@@ -8,6 +8,7 @@ import * as mail from "./email-templates";
 import { STATUS_LABEL } from "./gear-status";
 import { estimate, quoteTotal } from "./pricing";
 import { ownerInbox, payNote } from "./settings";
+import { brandKey } from "./text";
 
 /** Requests move only through here: each change, its history and its email are written together or not at all. */
 
@@ -38,10 +39,10 @@ export type FullRequest = Prisma.GearRequestGetPayload<{ include: typeof request
 type Tx = Prisma.TransactionClient;
 
 export interface Ask {
-  brandId: string | null;
-  /** For a brand that isn't in the directory. */
+  /** As typed. It's matched to the directory here, and kept as it is when it isn't in there. */
   brandName: string;
   product: string;
+  /** Empty only when the brand has no site to link to, or isn't listed. */
   url: string;
   size: string;
   color: string;
@@ -59,8 +60,8 @@ export async function submitRequest(userId: string, clientKey: string, ask: Ask)
   };
   const already = await mine();
   if (already) return already;
-  const brand = ask.brandId ? await db.brand.findFirst({ where: { AND: [listed, { id: ask.brandId }] } }) : null;
-  if (ask.brandId && !brand) throw new RequestError("That brand isn’t in the directory any more. Choose another.");
+  const matchKey = brandKey(ask.brandName), brand = matchKey ? await db.brand.findFirst({ where: { AND: [listed, { matchKey }] } }) : null;
+  if (!ask.url && brand?.websiteUrl) throw new RequestError("Paste the link to the product’s page.");
   const guess = estimate(ask.retailCents, brand);
   const inbox = await ownerInbox();
   try {

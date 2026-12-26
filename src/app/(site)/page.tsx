@@ -1,22 +1,16 @@
 import Image from "next/image";
 import Link from "next/link";
-import { after } from "next/server";
 import { Suspense } from "react";
 import { Directory } from "@/components/Directory";
 import { requireUser } from "@/lib/auth";
 import { favoriteIds, listedBrands } from "@/lib/brands";
 import { CATEGORIES } from "@/lib/categories";
 import { db } from "@/lib/db";
-import { collectMissingLogos } from "@/lib/logos";
 import { offText } from "@/lib/pricing";
-
-export const maxDuration = 300;
 
 export default async function Home() {
   const me = await requireUser();
   const [brands, favorites, unlisted] = await Promise.all([listedBrands(), favoriteIds(me.id).then((ids) => new Set(ids)), me.role === "ADMIN" ? db.brand.count({ where: { confirmedAt: null, hidden: false } }) : 0]);
-  // The owner's visit fills in missing logos, as it does on their own Brands page. Nobody else's does.
-  if (me.role === "ADMIN") after(() => collectMissingLogos(200_000).catch((error) => console.error("Logo search failed.", error)));
   return (
     <>
       <section className="lead">

@@ -12,7 +12,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 afterAll(() => db.$disconnect());
 
 const KEY = "request-key-00000001";
-const ask = (over: Partial<Ask> = {}): Ask => ({ brandId: w.brand.id, brandName: "", product: "Rain Shell", url: "https://northridge.test/shell", size: "M", color: "Moss", quantity: 2, retailCents: 20000, notes: "", ...over });
+const ask = (over: Partial<Ask> = {}): Ask => ({ brandName: "North Ridge", product: "Rain Shell", url: "https://northridge.test/shell", size: "M", color: "Moss", quantity: 2, retailCents: 20000, notes: "", ...over });
 const good = (over: Partial<QuoteInput> = {}): QuoteInput => ({ programId: w.program.id, priceCents: 11000, shippingCents: 1000, taxCents: 500, message: "Last one", inStock: true, ...over });
 const submit = (over: Partial<Ask> = {}, key = KEY) => submitRequest(w.walt.id, key, ask(over));
 const read = (number: number) => db.gearRequest.findUniqueOrThrow({ where: { number }, include: { events: { orderBy: { createdAt: "asc" } } } });
@@ -61,10 +61,18 @@ describe("asking for something", () => {
     await submit();
     await expect(submitRequest(w.eve.id, KEY, ask())).rejects.toThrow("reload");
   });
-  it("takes a brand that isn't listed by name, with no estimate, but not a listed brand that has gone", async () => {
-    expect(await read(await submit({ brandId: null, brandName: "Elsewhere" }))).toMatchObject({ brandId: null, brandName: "Elsewhere", estLowCents: null });
+  it("knows a listed brand however it's typed, and takes any other by name with no estimate", async () => {
+    expect(await read(await submit({ brandName: "north-ridge Co." }))).toMatchObject({ brandId: w.brand.id, brandName: "North Ridge", estLowCents: 12000 });
+    expect(await read(await submit({ brandName: "Elsewhere" }, "request-key-00000002"))).toMatchObject({ brandId: null, brandName: "Elsewhere", estLowCents: null });
+    // One the owner has since taken down is asked for like any other, and says nothing about its discount.
     await db.brand.update({ where: { id: w.brand.id }, data: { confirmedAt: null } });
-    await expect(submit({}, "request-key-00000002")).rejects.toThrow("isn’t in the directory");
+    expect(await read(await submit({}, "request-key-00000003"))).toMatchObject({ brandId: null, brandName: "North Ridge", estLowCents: null });
+  });
+  it("needs a link only when the brand has a site to find it on", async () => {
+    await db.brand.update({ where: { id: w.brand.id }, data: { websiteUrl: "https://northridge.test/" } });
+    await expect(submit({ url: "" })).rejects.toThrow("Paste the link");
+    await db.brand.update({ where: { id: w.brand.id }, data: { websiteUrl: null } });
+    expect(await read(await submit({ url: "" }))).toMatchObject({ url: "", brandId: w.brand.id });
   });
   it("keeps the request when its brand is removed", async () => {
     const n = await submit();
